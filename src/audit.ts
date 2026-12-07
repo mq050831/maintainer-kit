@@ -3,12 +3,14 @@
 // (advisory title, URL, affected range, fix available), fix suggestions,
 // and a local license summary from node_modules. Pure parsing + a thin
 // runner over child_process so the parsing is testable offline.
-// Everything here is offline-safe: data comes only from local npm
-// commands and local files, never from the network.
+// Note: `npm audit` and `npm outdated` DO query the npm registry over the
+// network; only the license scan is fully local. When the registry is
+// unreachable, npm produces no JSON — that is reported as a warning, not
+// silently as "0 vulnerabilities" (see auditDirectory).
 
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -80,13 +82,20 @@ function detailFrom(name: string, v: RawVuln): AuditVulnDetail {
   const title = advisory?.title ?? v.title ?? (viaNames.length > 0
     ? `Transitive vulnerability via ${viaNames.join(', ')}`
     : 'Vulnerability');
+  // Only trust a fixAvailable object that actually names a version;
+  // a malformed one would otherwise render "update x to >=undefined".
+  const rawFix = v.fixAvailable;
+  const fixAvailable = (rawFix && typeof rawFix === 'object'
+    && typeof rawFix.name === 'string' && typeof rawFix.version === 'string')
+    ? { name: rawFix.name, version: rawFix.version, isSemVerMajor: rawFix.isSemVerMajor === true }
+    : false;
   const detail: AuditVulnDetail = {
     name,
     severity: v.severity ?? advisory?.severity ?? 'low',
     title,
     url: advisory?.url ?? '',
     range: advisory?.range ?? v.range ?? '',
-    fixAvailable: v.fixAvailable ?? false,
+    fixAvailable,
   };
   if (typeof detail.fixAvailable === 'object') {
     detail.fixSuggestion = fixSuggestionFor(detail.fixAvailable);
@@ -108,13 +117,13 @@ export function parseAudit(json: unknown): AuditSummary {
   }
   for (const adv of Object.values(root.advisories ?? {})) {
     list.push({
-      name: adv.module_name,
+      name: adv.module_name ?? 'unknown',
       severity: adv.severity ?? 'low',
       title: adv.title ?? '',
       url: adv.url ?? '',
       range: adv.vulnerable_versions ?? '',
       fixAvailable: false,
-      ...(adv.patched_versions ? { fixSuggestion: `update ${adv.module_name} to ${adv.patched_versions}` } : {}),
+      ...(adv.patched_versions ? { fixSuggestion: `update ${adv.module_name ?? 'unknown'} to ${adv.patched_versions}` } : {}),
     });
   }
   summary.total = list.length;
@@ -134,23 +143,45 @@ export function parseOutdated(json: unknown): OutdatedSummary {
   const root = (json ?? {}) as Record<string, { current: string; wanted: string; latest: string }>;
   const summary: OutdatedSummary = { count: 0, major: [], minor: [] };
   for (const [name, v] of Object.entries(root)) {
+    // Missing fields must not throw (v.current.split on undefined) and
+    // must not leak `undefined` into the JSON output.
+    const current = typeof v?.current === 'string' ? v.current : '';
+    const wanted = typeof v?.wanted === 'string' ? v.wanted : '';
+    const latest = typeof v?.latest === 'string' ? v.latest : '';
     summary.count += 1;
-    const cur = v.current.split('.')[0];
-    const latest = v.latest.split('.')[0];
-    const item = { name, current: v.current, wanted: v.wanted, latest: v.latest };
-    if (cur !== latest) summary.major.push(item);
+    const cur = current.split('.')[0];
+    const lat = latest.split('.')[0];
+    const item = { name, current, wanted, latest };
+    if (cur !== lat) summary.major.push(item);
     else summary.minor.push(item);
   }
   return summary;
 }
 
 function licenseOf(pkg: unknown): string | null {
-  const p = (pkg ?? {}) as { license?: string | { type?: string } | { type?: string }[] };
+  const p = (pkg ?? {}) as {
+    license?: string | { type?: string } | { type?: string }[];
+    /** Pre-SPDX plural field, still used by older packages. */
+    licenses?: (string | { type?: string })[];
+  };
   const lic = p.license;
   if (typeof lic === 'string') return lic;
   if (Array.isArray(lic)) return lic.map((l) => l.type ?? '').filter(Boolean).join(' / ') || null;
   if (lic && typeof lic === 'object') return lic.type ?? null;
+  if (Array.isArray(p.licenses)) {
+    return p.licenses.map((l) => (typeof l === 'string' ? l : (l?.type ?? ''))).filter(Boolean).join(' / ') || null;
+  }
   return null;
+}
+
+/**
+ * True when any alternative in a license expression is non-permissive.
+ * A bare prefix test misses dual licensing ("MIT OR GPL-3.0" starts
+ * with MIT), so split SPDX OR/AND expressions (and the " / " join used
+ * for license arrays) and test each alternative.
+ */
+function isNonPermissive(lic: string): boolean {
+  return lic.split(/\s+(?:OR|AND)\s+|\s*\/\s*/).some((part) => NON_PERMISSIVE.test(part.trim()));
 }
 
 /** Read every node_modules package's `license` field (no network) and
@@ -160,7 +191,7 @@ export function scanLicenses(dir: string): LicenseSummary {
   const modulesDir = join(dir, 'node_modules');
   if (!existsSync(modulesDir)) return summary;
   summary.available = true;
-  let entries: { name: string; isDirectory: () => boolean }[];
+  let entries: { name: string; isDirectory: () => boolean; isSymbolicLink: () => boolean }[];
   try {
     entries = readdirSync(modulesDir, { withFileTypes: true });
   } catch {
@@ -172,18 +203,21 @@ export function scanLicenses(dir: string): LicenseSummary {
       const lic = licenseOf(pkg) ?? 'UNKNOWN';
       summary.counts[lic] = (summary.counts[lic] ?? 0) + 1;
       summary.total += 1;
-      if (NON_PERMISSIVE.test(lic)) summary.nonPermissive.push(name);
+      if (isNonPermissive(lic)) summary.nonPermissive.push(name);
     } catch {
       // Unreadable package.json: skip it, don't fail the whole audit.
     }
   };
   for (const e of entries) {
-    if (!e.isDirectory() || e.name.startsWith('.')) continue;
+    if (e.name.startsWith('.')) continue;
+    // Symlinked package dirs (pnpm installs everything as symlinks)
+    // count too; readPkg only needs the package.json path to resolve.
+    if (!e.isDirectory() && !e.isSymbolicLink()) continue;
     if (e.name.startsWith('@')) {
       // Scoped packages: node_modules/@scope/name
       try {
         for (const sub of readdirSync(join(modulesDir, e.name), { withFileTypes: true })) {
-          if (sub.isDirectory()) readPkg(`${e.name}/${sub.name}`);
+          if (sub.isDirectory() || sub.isSymbolicLink()) readPkg(`${e.name}/${sub.name}`);
         }
       } catch {
         // Skip unreadable scope dirs.
@@ -195,22 +229,40 @@ export function scanLicenses(dir: string): LicenseSummary {
   return summary;
 }
 
-async function runJson(cmd: string, args: string[], cwd: string): Promise<unknown | null> {
+/** Run a command that prints JSON. Returns the parsed JSON plus whether
+ *  the command actually produced one. npm exits non-zero when it finds
+ *  vulnerabilities / outdated deps, with the JSON still on stdout — that
+ *  counts as produced. When npm produces no JSON at all (registry
+ *  unreachable, network error), or only an error object
+ *  (`{"error": ...}`), `produced` is false so the caller can warn
+ *  instead of silently reporting zero findings. */
+async function runJson(cmd: string, args: string[], cwd: string): Promise<{ json: unknown | null; produced: boolean }> {
+  const parse = (text: string): { json: unknown | null; produced: boolean } => {
+    try {
+      const json = JSON.parse(text) as unknown;
+      // npm reports registry/network failures as {"error": {...}} on
+      // stdout — that is a failure, not an empty audit.
+      if (json !== null && typeof json === 'object' && 'error' in json) {
+        return { json: null, produced: false };
+      }
+      return { json, produced: true };
+    } catch {
+      return { json: null, produced: false };
+    }
+  };
   try {
     const { stdout } = await run(cmd, args, { cwd, maxBuffer: 10 * 1024 * 1024 });
-    return stdout.trim() ? JSON.parse(stdout) : null;
+    if (!stdout.trim()) return { json: null, produced: false };
+    return parse(stdout);
   } catch (err) {
-    // npm exits non-zero when it finds vulnerabilities / outdated deps;
-    // the JSON is still on stdout.
-    const e = err as { stdout?: string };
-    if (e.stdout?.trim()) {
-      try {
-        return JSON.parse(e.stdout);
-      } catch {
-        return null;
-      }
+    const e = err as { stdout?: string; stderr?: string; code?: string };
+    // npm itself missing is not "no vulnerabilities": fail loudly instead
+    // of reporting a false clean audit.
+    if (e.code === 'ENOENT') {
+      throw new Error('audit: `npm` was not found on PATH — install Node.js (https://nodejs.org) to run the dependency audit.');
     }
-    return null;
+    if (e.stdout?.trim()) return parse(e.stdout);
+    return { json: null, produced: false };
   }
 }
 
@@ -218,10 +270,38 @@ export async function auditDirectory(dir: string): Promise<{
   audit: AuditSummary;
   outdated: OutdatedSummary;
   licenses: LicenseSummary;
+  /** Non-empty when npm could not produce a result (registry unreachable):
+   *  the counts in that half of the report are incomplete, not zero. */
+  warnings: string[];
 }> {
-  const auditJson = await runJson('npm', ['audit', '--json'], dir);
-  const outdatedJson = await runJson('npm', ['outdated', '--json'], dir);
-  return { audit: parseAudit(auditJson), outdated: parseOutdated(outdatedJson), licenses: scanLicenses(dir) };
+  // Resolve and validate the directory first. Without this, a missing or
+  // non-directory --dir made npm fail silently and the audit reported a
+  // false "Clean: no vulnerabilities" (runJson returns null on failure).
+  // `..` segments are normalized by resolve, so traversal stays inside
+  // the path the user actually pointed at.
+  const resolved = resolve(dir);
+  let stat;
+  try {
+    stat = statSync(resolved);
+  } catch {
+    throw new Error(`audit: directory not found: ${dir} (resolved to ${resolved}) — pass an existing directory with --dir <path>, e.g. --dir .`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`audit: not a directory: ${dir} — --dir must point to a directory, not a file.`);
+  }
+  if (!existsSync(join(resolved, 'package.json'))) {
+    throw new Error(`audit: no package.json in ${resolved} — --dir must point to a Node project directory (npm audit needs a package.json).`);
+  }
+  const auditRun = await runJson('npm', ['audit', '--json'], resolved);
+  const outdatedRun = await runJson('npm', ['outdated', '--json'], resolved);
+  const warnings: string[] = [];
+  if (!auditRun.produced) {
+    warnings.push('npm audit produced no result (registry unreachable?) — vulnerability counts are incomplete, not necessarily zero.');
+  }
+  if (!outdatedRun.produced) {
+    warnings.push('npm outdated produced no result (registry unreachable?) — outdated counts are incomplete.');
+  }
+  return { audit: parseAudit(auditRun.json), outdated: parseOutdated(outdatedRun.json), licenses: scanLicenses(resolved), warnings };
 }
 
 export function auditToMarkdown(
@@ -229,6 +309,7 @@ export function auditToMarkdown(
   audit: AuditSummary,
   outdated: OutdatedSummary,
   licenses?: LicenseSummary,
+  warnings: string[] = [],
 ): string {
   const lines = [
     `## Dependency audit — ${dir}`,
@@ -237,6 +318,9 @@ export function auditToMarkdown(
     `- Outdated packages: ${outdated.count} (${outdated.major.length} major, ${outdated.minor.length} minor)`,
     ``,
   ];
+  if (warnings.length > 0) {
+    for (const w of warnings) lines.push(`> ⚠️ ${w}`, ``);
+  }
   if (audit.details.length > 0) {
     lines.push(`### Vulnerabilities`);
     for (const v of audit.details) {

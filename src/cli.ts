@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 // maintainer-kit CLI — one tool for the jobs a maintainer repeats:
-//   pr-review     <owner/repo> <pr-number>   review summary from a PR diff
-//   triage        <owner/repo> [--apply]     label + prioritize open issues
-//   release-notes <owner/repo> [--since tag] [--version vX.Y.Z] [--changelog]
+//   pr-review     <owner/repo> <pr-number> [--comment]  review summary from a PR diff
+//   triage        <owner/repo> [--apply] [--close-duplicates]  label + prioritize open issues
+//   release-notes <owner/repo> [--since tag] [--version vX.Y.Z] [--changelog] [--write CHANGELOG.md]
 //   audit         [--dir path]               npm audit + outdated + licenses
 //   stale         <owner/repo>               find untouched issues and PRs
-//   contributors  <owner/repo> [--since date] contributor activity summary
+//   contributors  <owner/repo> [--since date]  contributor activity summary
+//   health        <owner/repo>               repo health scorecard (0-100)
+//   first-issue   <owner/repo> [--limit n]   most approachable issues for newcomers
 // Flags: --token <gh token> (or GITHUB_TOKEN/GH_TOKEN env), --json
-// Read-only by default; only `triage --apply` writes (sets labels via API).
+// Read-only by default; these write, and only when asked:
+//   triage --apply (set labels), pr-review --comment (post the review),
+//   triage --close-duplicates --apply (close high-confidence duplicates),
+//   release-notes --write <file> (prepend a CHANGELOG section).
 // Repo config: an optional `.maintainerkit.json` (searched upward from the
 // working directory) customizes risk paths, triage labels, staleness, and
 // generated-file patterns; see docs/configuration.md.
 
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { GitHub, parseRepoSlug, resolveToken } from './github.js';
 import { loadConfig } from './config.js';
 import { reviewToMarkdown, summarizePull } from './pr-review.js';
@@ -20,23 +27,39 @@ import { groupPulls, notesToChangelog, notesToMarkdown } from './release-notes.j
 import { auditDirectory, auditToMarkdown } from './audit.js';
 import { findStale, staleToMarkdown } from './stale.js';
 import { contributorsToMarkdown, summarizeContributors } from './contributors.js';
+import { fetchHealthInputs, healthToMarkdown, scoreHealth } from './health.js';
+import { firstIssuesToMarkdown, rankFirstIssues } from './first-issue.js';
+import { prependChangelog } from './changelog-write.js';
+import { postReviewComment } from './pr-comment.js';
+import { closeDuplicate } from './duplicate-close.js';
 
 const USAGE = `maintainer-kit — maintainer automation for open-source projects
 
 Usage:
-  maintainer-kit pr-review <owner/repo> <pr-number> [--json]
-  maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--json]
-  maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--json]
+  maintainer-kit --help
+  maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]
+  maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]
+  maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]
   maintainer-kit audit [--dir <path>] [--json]
   maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]
   maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]
+  maintainer-kit health <owner/repo> [--json]
+  maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]
 
 Options:
-  --token <token>   GitHub token (or GITHUB_TOKEN / GH_TOKEN env). Read-only unless --apply.
+  --token <token>   GitHub token (or GITHUB_TOKEN / GH_TOKEN env). Needed for any write.
   --json            Print machine-readable JSON instead of Markdown.
   --apply           triage: actually set the labels (default is a dry run).
-  --dry-run         triage: show exactly what would change, without applying.
+  --dry-run         triage: show exactly what would change, without applying. Wins over --apply.
+  --close-duplicates  triage: with --apply, close issues that duplicate an older one (score >= 0.8).
+  --comment         pr-review: post the review as a PR comment (needs a token).
   --changelog       release-notes: print Keep-a-Changelog output instead of notes.
+  --write <file>    release-notes: prepend the changelog section to <file> (needs --version).
+
+Environment:
+  GITHUB_TOKEN / GH_TOKEN   GitHub token. Prefer this over --token: a flag value can show up in shell history and process listings.
+  MAINTAINER_KIT_CACHE_DIR  Opt-in cache directory for GitHub GET responses (off by default).
+  MAINTAINER_KIT_CACHE_TTL_MS  Cache lifetime in milliseconds (default: 1 hour).
 `;
 
 interface Flags {
@@ -45,15 +68,49 @@ interface Flags {
   apply: boolean;
   dryRun: boolean;
   changelog: boolean;
+  comment: boolean;
+  closeDuplicates: boolean;
   since?: string;
   version?: string;
   dir: string;
+  write?: string;
   daysIssue?: number;
   daysPR?: number;
+  limit?: number;
+}
+
+/** Read the value after a value flag. Rejects a missing value and refuses
+ *  to swallow the next flag as the value (e.g. `--token --json`). */
+function flagValue(args: string[], i: number, flag: string): string {
+  const v = args[i + 1];
+  if (v === undefined || v.startsWith('--')) {
+    throw new Error(`Missing value for ${flag}: expected a value after the flag (e.g. ${flag} <value>). Run maintainer-kit --help for usage.`);
+  }
+  return v;
+}
+
+/** Read a non-negative integer after a flag such as --days-issue. */
+function flagDays(args: string[], i: number, flag: string): number {
+  const raw = flagValue(args, i, flag);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(`Invalid value for ${flag}: "${raw}" — expected a non-negative integer (number of days).`);
+  }
+  return n;
+}
+
+/** Read a positive integer after a flag such as --limit. */
+function flagPositiveInt(args: string[], i: number, flag: string): number {
+  const raw = flagValue(args, i, flag);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`Invalid value for ${flag}: "${raw}" — expected a positive integer.`);
+  }
+  return n;
 }
 
 function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
-  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, dir: '.' };
+  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, comment: false, closeDuplicates: false, dir: '.' };
   const rest: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
@@ -61,16 +118,61 @@ function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
     else if (a === '--apply') flags.apply = true;
     else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--changelog') flags.changelog = true;
-    else if (a === '--token') flags.token = args[++i];
-    else if (a === '--since') flags.since = args[++i];
-    else if (a === '--version') flags.version = args[++i];
-    else if (a === '--dir') flags.dir = args[++i];
-    else if (a === '--days-issue') flags.daysIssue = Number(args[++i]);
-    else if (a === '--days-pr') flags.daysPR = Number(args[++i]);
-    else if (a.startsWith('--')) throw new Error(`Unknown flag: ${a}`);
+    else if (a === '--comment') flags.comment = true;
+    else if (a === '--close-duplicates') flags.closeDuplicates = true;
+    else if (a === '--token') { flags.token = flagValue(args, i, '--token'); i += 1; }
+    else if (a === '--since') { flags.since = flagValue(args, i, '--since'); i += 1; }
+    else if (a === '--version') { flags.version = flagValue(args, i, '--version'); i += 1; }
+    else if (a === '--dir') { flags.dir = flagValue(args, i, '--dir'); i += 1; }
+    else if (a === '--write') { flags.write = flagValue(args, i, '--write'); i += 1; }
+    else if (a === '--limit') { flags.limit = flagPositiveInt(args, i, '--limit'); i += 1; }
+    else if (a === '--days-issue') { flags.daysIssue = flagDays(args, i, '--days-issue'); i += 1; }
+    else if (a === '--days-pr') { flags.daysPR = flagDays(args, i, '--days-pr'); i += 1; }
+    else if (a.startsWith('--')) throw new Error(`Unknown flag: ${a}. Run maintainer-kit --help for the full list of commands and flags.`);
     else rest.push(a);
   }
   return { rest, flags };
+}
+
+/** Guard against echoing a GitHub token in an error message: if the user
+ *  pastes a token where a repo slug, flag, or other argument belongs, the
+ *  error that quotes it back must not leak the secret. Matches the
+ *  documented token formats (ghp_/gho_/ghu_/ghs_/ghr_/ghx_ and the
+ *  fine-grained github_pat_ prefix). */
+const TOKEN_PATTERN = /(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g;
+
+function redact(text: string): string {
+  return text.replace(TOKEN_PATTERN, '[REDACTED]');
+}
+
+/** Actionable next step for the errors users hit most, keyed off the
+ *  (already redacted) message. */
+function hintFor(message: string): string | undefined {
+  if (/GitHub API 404/.test(message)) {
+    return 'Check the owner/repo slug (owner/repo or a https://github.com/owner/repo URL). If the repo is private, set a token with access via --token or GITHUB_TOKEN.';
+  }
+  if (/GitHub API 401/.test(message)) {
+    return 'The GitHub token was rejected. Check --token / GITHUB_TOKEN / GH_TOKEN — it may be expired, revoked, or mistyped.';
+  }
+  if (/GitHub API 422/.test(message)) {
+    return 'GitHub rejected the request as invalid — check the arguments (repo slug, PR number, date format).';
+  }
+  if (/requires a GitHub token/.test(message)) {
+    return 'Pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). The token needs write access to the repo for comments, labels, and closing issues.';
+  }
+  if (/Not a repo slug/.test(message)) {
+    return 'Use owner/repo, e.g. maintainer-kit triage octocat/hello-world, or a https://github.com/owner/repo URL.';
+  }
+  if (/Unknown flag|Unknown command/.test(message)) {
+    return 'Run maintainer-kit --help for the full list of commands and flags.';
+  }
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN/i.test(message)) {
+    return 'Could not reach api.github.com — check your network connection and try again.';
+  }
+  if (/Invalid JSON in|Invalid config in/.test(message)) {
+    return 'Fix or remove the .maintainerkit.json file named above, or run from a directory without one.';
+  }
+  return undefined;
 }
 
 function out(flags: Flags, text: string, json: unknown): void {
@@ -82,26 +184,49 @@ function tokenFor(flags: Flags): string | undefined {
 }
 
 async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 2) throw new Error('pr-review needs <owner/repo> and <pr-number>');
+  if (rest.length < 2) throw new Error('pr-review needs <owner/repo> and <pr-number> — usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]');
+  if (rest.length > 2) throw new Error(`pr-review takes exactly <owner/repo> and <pr-number> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const n = Number(rest[1]);
-  if (!Number.isInteger(n)) throw new Error(`Not a PR number: ${rest[1]}`);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${rest[1]} — expected a positive integer, e.g. pr-review octocat/hello-world 42`);
+  if (flags.comment && !tokenFor(flags)) {
+    throw new Error('pr-review --comment requires a GitHub token: pass --token <token> or set GITHUB_TOKEN (commenting is a write).');
+  }
   const config = loadConfig();
   const gh = new GitHub(tokenFor(flags));
   const pr = await gh.pull(owner, repo, n);
   const files = await gh.pullFiles(owner, repo, n);
+  const author = pr.user?.login ?? 'ghost';
   const reviewers = new Set<string>();
   for (const f of files.slice(0, 5)) {
-    for (const r of await gh.recentCommitters(owner, repo, f.filename, pr.user.login)) reviewers.add(r);
+    for (const r of await gh.recentCommitters(owner, repo, f.filename, author)) reviewers.add(r);
   }
   const review = summarizePull(pr, files, [...reviewers].slice(0, 5), config);
-  out(flags, reviewToMarkdown(review), review);
+  const markdown = reviewToMarkdown(review);
+  if (flags.comment) {
+    const posted = await postReviewComment(gh, owner, repo, n, markdown, tokenFor(flags));
+    const text = `${markdown}\n\nPosted as a comment: ${posted.html_url}`;
+    out(flags, text, { ...review, commentUrl: posted.html_url });
+    return;
+  }
+  out(flags, markdown, review);
 }
 
 async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('triage needs <owner/repo>');
+  if (rest.length < 1) throw new Error('triage needs <owner/repo> — usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]');
+  if (rest.length > 1) throw new Error(`triage takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
+  // --dry-run wins over --apply: a dry run never writes, even if --apply
+  // was also passed (previously --dry-run was parsed but ignored).
+  const willWrite = flags.apply && !flags.dryRun;
+  // Fail fast: any write needs a token, before any triage work happens.
+  if (willWrite && !tokenFor(flags)) {
+    throw new Error('--apply needs a GitHub token: pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). Without a token, triage runs as a dry run and changes nothing.');
+  }
+  if (flags.closeDuplicates && willWrite && !tokenFor(flags)) {
+    throw new Error('triage --close-duplicates needs a GitHub token: pass --token <token> or set GITHUB_TOKEN (closing issues is a write).');
+  }
   const gh = new GitHub(tokenFor(flags));
   const issues = await gh.openIssues(owner, repo);
   const results = [];
@@ -111,9 +236,18 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
       issue,
       issues.filter((o) => o.number !== issue.number),
     );
-    results.push({ number: issue.number, title: issue.title, ...result, duplicates });
-    if (flags.apply) {
-      if (!tokenFor(flags)) throw new Error('--apply needs a GitHub token');
+    // High-confidence duplicate of an older issue: this issue is the newer
+    // one (higher number) and the best match is older (lower number).
+    const strongDup = duplicates.find((d) => d.score >= 0.8 && d.number < issue.number);
+    let closedAsDuplicate: { of: number; score: number; commentUrl: string } | null = null;
+    if (strongDup && flags.closeDuplicates) {
+      if (willWrite) {
+        const closed = await closeDuplicate(gh, owner, repo, issue.number, strongDup.number, strongDup.score, tokenFor(flags));
+        closedAsDuplicate = { of: closed.duplicateOf, score: closed.score, commentUrl: closed.commentUrl };
+      }
+    }
+    results.push({ number: issue.number, title: issue.title, ...result, duplicates, closedAsDuplicate });
+    if (willWrite) {
       await gh.patch(`/repos/${owner}/${repo}/issues/${issue.number}`, {
         labels: [...new Set([...issue.labels.map((l) => l.name), ...result.labels, `priority:${result.priority}`])],
       });
@@ -126,10 +260,17 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
       const dup = r.duplicates.length > 0
         ? `\nPossible duplicates: ${r.duplicates.map((d) => `#${d.number} “${d.title}” (${d.score})`).join('; ')}`
         : '';
-      const mode = flags.apply ? '\nApplied.' : '\nDry run — nothing changed. Add --apply to set the labels.';
-      return base + dup + mode;
+      const dupAction = r.closedAsDuplicate
+        ? `\nClosed as a duplicate of #${r.closedAsDuplicate.of} (score ${r.closedAsDuplicate.score}).`
+        : (r.duplicates.some((d) => d.score >= 0.8 && d.number < r.number) && flags.closeDuplicates && !willWrite
+          ? `\nWould close as a duplicate of #${r.duplicates.find((d) => d.score >= 0.8 && d.number < r.number)?.number} (dry run — add --apply to close).`
+          : '');
+      const mode = willWrite ? '\nApplied.' : '\nDry run — nothing changed. Add --apply to set the labels.';
+      return base + dup + dupAction + mode;
     }).join('\n\n');
-  out(flags, text, results);
+  // JSON mirrors the Markdown, including the duplicates, the changes, and
+  // whether the labels were actually applied (the Markdown's Applied/Dry-run line).
+  out(flags, text, { repo: `${owner}/${repo}`, applied: willWrite, results });
 }
 
 /** Resolve a tag to its commit date (ISO), or null when the tag is unknown. */
@@ -148,8 +289,12 @@ async function tagDate(gh: GitHub, owner: string, repo: string, tag: string): Pr
 }
 
 async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('release-notes needs <owner/repo>');
+  if (rest.length < 1) throw new Error('release-notes needs <owner/repo> — usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]');
+  if (rest.length > 1) throw new Error(`release-notes takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
+  if (flags.write && !flags.version) {
+    throw new Error('release-notes --write needs --version <vX.Y.Z>: the version names the CHANGELOG section to add, e.g. --version v0.2.0 --write CHANGELOG.md.');
+  }
   const gh = new GitHub(tokenFor(flags));
   const pulls = await gh.mergedPulls(owner, repo, flags.since);
   const version = flags.version ?? (flags.since ? `Since ${flags.since}` : 'Unreleased');
@@ -157,32 +302,61 @@ async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
   if (flags.since) {
     const sinceDate = await tagDate(gh, owner, repo, flags.since);
     if (sinceDate) {
+      const sinceMs = Date.parse(sinceDate);
       const all = await gh.mergedPulls(owner, repo);
       previous = new Set(
-        all.filter((pr) => pr.merged_at && pr.merged_at <= sinceDate).map((pr) => pr.user.login),
+        all
+          .filter((pr) => pr.merged_at && Date.parse(pr.merged_at) <= sinceMs)
+          .map((pr) => pr.user?.login ?? 'ghost'),
       );
+    } else {
+      // mergedPulls silently falls back to all merged PRs for an unknown
+      // tag; say so on stderr (stdout stays clean JSON when --json is on)
+      // instead of silently covering the wrong range.
+      console.error(`warning: could not resolve tag "${flags.since}" in ${owner}/${repo} — showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.`);
     }
   }
   const notes = groupPulls(version, pulls, previous, { since: flags.since, repoSlug: `${owner}/${repo}` });
+  if (flags.write) {
+    const file = resolve(flags.write);
+    const existing = existsSync(file) ? readFileSync(file, 'utf8') : null;
+    const changelog = notesToChangelog(notes);
+    // prependChangelog generates its own `## [version] - date` heading, so
+    // strip the heading line from the rendered changelog body first.
+    const section = changelog.split('\n').slice(1).join('\n');
+    const result = prependChangelog(existing, section, version);
+    if (result.changed) writeFileSync(file, result.content, 'utf8');
+    const text = result.changed
+      ? `${changelog}\n\nWrote ${file} (${result.reason})`
+      : `${changelog}\n\nDid not write ${file}: ${result.reason}`;
+    out(flags, text, { ...notes, changelog, writtenTo: result.changed ? file : null, writeReason: result.reason });
+    return;
+  }
   if (flags.changelog) {
-    out(flags, notesToChangelog(notes), notes);
+    const changelog = notesToChangelog(notes);
+    // JSON mirrors the Markdown: include the rendered changelog text.
+    out(flags, changelog, { ...notes, changelog });
   } else {
     out(flags, notesToMarkdown(notes), notes);
   }
 }
 
 async function cmdAudit(rest: string[], flags: Flags): Promise<void> {
-  void rest;
-  const { audit, outdated, licenses } = await auditDirectory(flags.dir);
+  if (rest.length > 0) throw new Error(`audit takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit audit [--dir <path>] [--json]`);
+  // Resolve for display and for auditDirectory, which validates that the
+  // directory exists, is a directory, and holds a package.json.
+  const dir = resolve(flags.dir);
+  const { audit, outdated, licenses, warnings } = await auditDirectory(dir);
   out(
     flags,
-    auditToMarkdown(flags.dir, audit, outdated, licenses),
-    { dir: flags.dir, audit, outdated, licenses },
+    auditToMarkdown(dir, audit, outdated, licenses, warnings),
+    { dir, audit, outdated, licenses, warnings },
   );
 }
 
 async function cmdStale(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('stale needs <owner/repo>');
+  if (rest.length < 1) throw new Error('stale needs <owner/repo> — usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]');
+  if (rest.length > 1) throw new Error(`stale takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   const daysIssue = flags.daysIssue ?? config.staleDaysIssue ?? 30;
@@ -199,18 +373,63 @@ async function cmdStale(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('contributors needs <owner/repo>');
+  if (rest.length < 1) throw new Error('contributors needs <owner/repo> — usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]');
+  if (rest.length > 1) throw new Error(`contributors takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
+  if (flags.since !== undefined && Number.isNaN(Date.parse(flags.since))) {
+    throw new Error(`Invalid --since date: "${flags.since}" — expected an ISO date, e.g. --since 2026-01-01.`);
+  }
   const gh = new GitHub(tokenFor(flags));
   const commits = await gh.listCommits(owner, repo, flags.since);
   const summary = summarizeContributors(commits, flags.since);
   const windowLabel = flags.since ? `since ${flags.since}` : 'all time (latest 300 commits)';
-  out(flags, contributorsToMarkdown(summary, windowLabel), summary);
+  // JSON mirrors the Markdown, including the window the summary covers
+  // (the Markdown's "since …" / "all time" heading).
+  out(flags, contributorsToMarkdown(summary, windowLabel), {
+    repo: `${owner}/${repo}`,
+    since: flags.since ?? null,
+    window: windowLabel,
+    contributors: summary,
+  });
+}
+
+async function cmdHealth(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('health needs <owner/repo> — usage: maintainer-kit health <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`health takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit health <owner/repo> [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const gh = new GitHub(tokenFor(flags));
+  const inputs = await fetchHealthInputs(gh, owner, repo);
+  const report = scoreHealth(inputs);
+  out(flags, healthToMarkdown(report, `${owner}/${repo}`), report);
+}
+
+async function cmdFirstIssue(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('first-issue needs <owner/repo> — usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]');
+  if (rest.length > 1) throw new Error(`first-issue takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const gh = new GitHub(tokenFor(flags));
+  const issues = await gh.openIssues(owner, repo);
+  const ranked = rankFirstIssues(issues.map((i) => ({
+    number: i.number,
+    title: i.title,
+    body: i.body,
+    labels: i.labels,
+    comments: i.comments ?? 0,
+    created_at: i.created_at,
+  })));
+  const limit = flags.limit ?? 10;
+  const top = ranked.slice(0, limit);
+  const text = top.length === 0
+    ? 'No open issues to rank.'
+    : firstIssuesToMarkdown(top);
+  out(flags, text, { repo: `${owner}/${repo}`, limit, issues: top });
 }
 
 async function main(): Promise<void> {
-  const [cmd, ...args] = process.argv.slice(2);
-  if (!cmd || cmd === '--help' || cmd === '-h') {
+  const argv = process.argv.slice(2);
+  const [cmd, ...args] = argv;
+  // --help / -h anywhere (including after a command) prints usage.
+  if (!cmd || cmd === '--help' || cmd === '-h' || args.includes('--help') || args.includes('-h')) {
     console.log(USAGE);
     return;
   }
@@ -221,10 +440,16 @@ async function main(): Promise<void> {
   else if (cmd === 'audit') await cmdAudit(rest, flags);
   else if (cmd === 'stale') await cmdStale(rest, flags);
   else if (cmd === 'contributors') await cmdContributors(rest, flags);
+  else if (cmd === 'health') await cmdHealth(rest, flags);
+  else if (cmd === 'first-issue') await cmdFirstIssue(rest, flags);
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);
 }
 
 main().catch((err: unknown) => {
-  console.error(`maintainer-kit: ${(err as Error).message}`);
+  // Redact any token-shaped string before printing: an error that quotes
+  // back user input (e.g. a token pasted as a repo slug) must not leak it.
+  const message = redact((err as Error).message ?? String(err));
+  const hint = hintFor(message);
+  console.error(`maintainer-kit: ${message}${hint ? `\n${hint}` : ''}`);
   process.exit(1);
 });
