@@ -71,6 +71,32 @@ test('empty input gives an empty summary', () => {
   assert.deepEqual(summarizeContributors([]), []);
 });
 
+test('an invalid since date throws instead of silently disabling the filter', () => {
+  assert.throws(
+    () => summarizeContributors([commit('alice', 'Alice', '2026-12-01T10:00:00Z')], 'not-a-date'),
+    /Invalid since date: not-a-date/,
+  );
+});
+
+test('a commit with an unparseable date is skipped even without since', () => {
+  const summary = summarizeContributors([
+    commit('alice', 'Alice', 'not-a-date'),
+    commit('bob', 'Bob', '2026-12-02T10:00:00Z'),
+  ]);
+  assert.deepEqual(summary.map((s) => s.login), ['bob']);
+});
+
+test('first/last seen compare as instants, not strings', () => {
+  // '2026-12-01T10:00:00.500Z' is later than '2026-12-01T10:00:00Z',
+  // but sorts before it as a string ('.' < 'Z').
+  const summary = summarizeContributors([
+    commit('alice', 'Alice', '2026-12-01T10:00:00Z'),
+    commit('alice', 'Alice', '2026-12-01T10:00:00.500Z'),
+  ]);
+  assert.equal(summary[0].firstSeen, '2026-12-01T10:00:00Z');
+  assert.equal(summary[0].lastSeen, '2026-12-01T10:00:00.500Z');
+});
+
 test('contributorsToMarkdown renders a ranked table', () => {
   const md = contributorsToMarkdown(
     [

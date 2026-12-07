@@ -1,0 +1,319 @@
+// CLI-level smoke tests: spawn the built CLI (node dist/cli.js) and assert
+// exit codes and key output text. No network is involved: every command
+// exercised here either prints usage or fails argument validation before
+// any API call; the one command that does run (`audit`) is pointed at a
+// temp dir with a dead local registry so npm fails fast without leaving
+// the machine.
+import assert from 'node:assert/strict';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), 'cli.js');
+
+// One shared throwaway cwd (no .maintainerkit.json anywhere above it),
+// so spawned CLIs never pick up a real repo config.
+const SHARED_CWD = mkdtempSync(join(tmpdir(), 'mk-cli-cwd-'));
+test.after(() => rmSync(SHARED_CWD, { recursive: true, force: true }));
+
+function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.GITHUB_TOKEN;
+  delete env.GH_TOKEN;
+  delete env.MAINTAINER_KIT_CACHE_DIR;
+  return { ...env, ...extra };
+}
+
+function runCli(
+  args: string[],
+  opts: { cwd?: string; env?: Record<string, string> } = {},
+): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [CLI, ...args], {
+    encoding: 'utf8',
+    cwd: opts.cwd ?? SHARED_CWD,
+    env: cleanEnv(opts.env),
+  });
+}
+
+test('--help exits 0 and lists all six commands', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.status, 0, r.stderr);
+  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors']) {
+    assert.ok(r.stdout.includes(cmd), `--help should list ${cmd}`);
+  }
+  assert.match(r.stdout, /--token/);
+  assert.match(r.stdout, /--json/);
+});
+
+test('-h is the same as --help', () => {
+  const r = runCli(['-h']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('maintainer-kit'));
+});
+
+test('no arguments prints usage and exits 0', () => {
+  const r = runCli([]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('Usage:'));
+});
+
+test('unknown command exits non-zero with a clear message and usage', () => {
+  const r = runCli(['frobnicate', 'owner/repo']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Unknown command: frobnicate/);
+  assert.match(r.stderr, /maintainer-kit pr-review/);
+});
+
+test('unknown flag exits non-zero with a clear message', () => {
+  const r = runCli(['triage', 'owner/repo', '--bogus']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Unknown flag: --bogus/);
+});
+
+test('--help / -h after a command also prints usage and exits 0', () => {
+  for (const args of [['audit', '--help'], ['stale', 'owner/repo', '-h'], ['triage', '--help']]) {
+    const r = runCli(args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(r.stdout.includes('Usage:'), args.join(' '));
+  }
+});
+
+test('missing required args fail with a clear message, before any network use', () => {
+  const cases: [string[], RegExp][] = [
+    [['pr-review'], /pr-review needs <owner\/repo> and <pr-number>/],
+    [['pr-review', 'owner/repo'], /pr-review needs <owner\/repo> and <pr-number>/],
+    [['triage'], /triage needs <owner\/repo>/],
+    [['release-notes'], /release-notes needs <owner\/repo>/],
+    [['stale'], /stale needs <owner\/repo>/],
+    [['contributors'], /contributors needs <owner\/repo>/],
+  ];
+  for (const [args, pattern] of cases) {
+    const r = runCli(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
+    assert.match(r.stderr, pattern, args.join(' '));
+  }
+});
+
+test('invalid repo slug fails with a clear message', () => {
+  for (const slug of ['not-a-slug', 'a/b/c', '']) {
+    const r = runCli(['triage', slug]);
+    assert.notEqual(r.status, 0, `slug ${JSON.stringify(slug)} should fail`);
+    assert.match(r.stderr, /Not a repo slug or GitHub URL/, slug);
+  }
+});
+
+test('invalid PR number fails with a clear message', () => {
+  const r = runCli(['pr-review', 'owner/repo', 'not-a-number']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Not a PR number: not-a-number/);
+
+  const float = runCli(['pr-review', 'owner/repo', '1.5']);
+  assert.notEqual(float.status, 0);
+  assert.match(float.stderr, /Not a PR number: 1\.5/);
+
+  for (const bad of ['0', '-1']) {
+    const n = runCli(['pr-review', 'owner/repo', bad]);
+    assert.notEqual(n.status, 0, `PR number ${bad} should fail`);
+    assert.match(n.stderr, new RegExp(`Not a PR number: ${bad.replace('-', '\\-')}`), bad);
+  }
+});
+
+test('extra positional arguments are rejected', () => {
+  const cases: [string[], RegExp][] = [
+    [['triage', 'owner/repo', 'extra'], /triage takes exactly <owner\/repo>/],
+    [['stale', 'owner/repo', 'extra'], /stale takes exactly <owner\/repo>/],
+    [['contributors', 'owner/repo', 'extra'], /contributors takes exactly <owner\/repo>/],
+    [['release-notes', 'owner/repo', 'extra'], /release-notes takes exactly <owner\/repo>/],
+    [['pr-review', 'owner/repo', '1', 'extra'], /pr-review takes exactly <owner\/repo> and <pr-number>/],
+    [['audit', 'extra'], /audit takes no positional arguments/],
+  ];
+  for (const [args, pattern] of cases) {
+    const r = runCli(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
+    assert.match(r.stderr, pattern, args.join(' '));
+  }
+});
+
+test('a flag without a value fails instead of swallowing the next flag', () => {
+  for (const args of [
+    ['triage', 'owner/repo', '--token'],
+    ['triage', 'owner/repo', '--token', '--json'],
+    ['release-notes', 'owner/repo', '--since'],
+    ['audit', '--dir'],
+  ]) {
+    const r = runCli(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
+    assert.match(r.stderr, /Missing value for --(token|since|dir)/, args.join(' '));
+  }
+});
+
+test('an invalid --days value fails with a clear message', () => {
+  for (const value of ['abc', '-1', '1.5']) {
+    const r = runCli(['stale', 'owner/repo', '--days-issue', value]);
+    assert.notEqual(r.status, 0, `--days-issue ${value} should fail`);
+    assert.match(r.stderr, new RegExp(`Invalid value for --days-issue: "${value.replace('.', '\\.')}"`), value);
+  }
+});
+
+test('triage --apply without a token fails fast, before any API work', () => {
+  const r = runCli(['triage', 'owner/repo', '--apply']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /--apply needs a GitHub token/);
+});
+
+test('an invalid --since date for contributors fails before any API work', () => {
+  const r = runCli(['contributors', 'owner/repo', '--since', 'not-a-date']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Invalid --since date: "not-a-date"/);
+});
+
+test('a token pasted as an argument is redacted from the error output', () => {
+  // A classic PAT quoted back by the slug error must not leak.
+  const fakeClassic = `ghp_${'A'.repeat(36)}`;
+  const r = runCli(['triage', fakeClassic]);
+  assert.notEqual(r.status, 0);
+  assert.ok(!r.stderr.includes(fakeClassic), 'classic token leaked into stderr');
+  assert.match(r.stderr, /\[REDACTED\]/);
+
+  const fakeFineGrained = `github_pat_${'B'.repeat(40)}`;
+  const r2 = runCli(['triage', fakeFineGrained]);
+  assert.notEqual(r2.status, 0);
+  assert.ok(!r2.stderr.includes(fakeFineGrained), 'fine-grained token leaked into stderr');
+  assert.match(r2.stderr, /\[REDACTED\]/);
+});
+
+test('unknown flag and unknown command errors carry a hint to --help', () => {
+  const flag = runCli(['triage', 'owner/repo', '--bogus']);
+  assert.match(flag.stderr, /Unknown flag: --bogus/);
+  assert.match(flag.stderr, /Run maintainer-kit --help/);
+
+  const cmd = runCli(['frobnicate']);
+  assert.match(cmd.stderr, /Unknown command: frobnicate/);
+  assert.match(cmd.stderr, /Run maintainer-kit --help/);
+});
+
+test('audit --dir validation fails clearly for a missing dir, a file, or no package.json', () => {
+  const missing = runCli(['audit', '--dir', '/nonexistent-dir-xyz']);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /audit: directory not found/);
+
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-audit-val-'));
+  try {
+    const file = join(dir, 'not-a-dir');
+    writeFileSync(file, 'x');
+    const notDir = runCli(['audit', '--dir', file]);
+    assert.notEqual(notDir.status, 0);
+    assert.match(notDir.stderr, /audit: not a directory/);
+
+    const noPkg = runCli(['audit', '--dir', dir]);
+    assert.notEqual(noPkg.status, 0);
+    assert.match(noPkg.stderr, /audit: no package\.json/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('audit on a temp dir exits 0 with a Markdown summary', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-audit-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 't', version: '1.0.0' }));
+    // Dead local registry: npm fails fast (connection refused) instead of
+    // reaching the real registry; auditDirectory treats that as empty data.
+    const r = runCli(['audit', '--dir', dir], {
+      cwd: dir,
+      env: { npm_config_registry: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Dependency audit/);
+    assert.match(r.stdout, /Vulnerabilities: 0 total/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('audit --json prints parseable JSON', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-audit-json-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 't', version: '1.0.0' }));
+    const r = runCli(['audit', '--dir', dir, '--json'], {
+      cwd: dir,
+      env: { npm_config_registry: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const parsed = JSON.parse(r.stdout) as { dir: string; audit: { total: number } };
+    assert.equal(parsed.dir, dir);
+    assert.equal(parsed.audit.total, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('audit on a dir without node_modules reports licenses unavailable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-audit-nolic-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 't', version: '1.0.0' }));
+    const r = runCli(['audit', '--dir', dir], {
+      cwd: dir,
+      env: { npm_config_registry: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Licenses unavailable \(run npm install\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--help lists the new health and first-issue commands', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /health <owner\/repo>/);
+  assert.match(r.stdout, /first-issue <owner\/repo>/);
+  assert.match(r.stdout, /--comment/);
+  assert.match(r.stdout, /--close-duplicates/);
+  assert.match(r.stdout, /--write <file>/);
+  assert.match(r.stdout, /MAINTAINER_KIT_CACHE_TTL_MS/);
+});
+
+test('triage --apply --dry-run without a token stays a dry run', () => {
+  // --dry-run wins over --apply: no token error, no writes, exit 0 on a
+  // repo with no open issues (no network beyond the public read).
+  const r = runCli(['triage', 'mq050831/maintainer-kit', '--apply', '--dry-run']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /No open issues to triage/);
+});
+
+test('pr-review --comment without a token fails fast with a clear error', () => {
+  const r = runCli(['pr-review', 'mq050831/maintainer-kit', '1', '--comment']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /--comment requires a GitHub token/);
+});
+
+test('release-notes --write without --version fails before any network call', () => {
+  const r = runCli(['release-notes', 'mq050831/maintainer-kit', '--write', 'CHANGELOG.md']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /--write needs --version/);
+});
+
+test('first-issue --limit rejects non-positive values', () => {
+  const r = runCli(['first-issue', 'mq050831/maintainer-kit', '--limit', '0']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Invalid value for --limit/);
+});
+
+test('audit warns instead of silently reporting zero when the registry is unreachable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-audit-warn-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 't', version: '1.0.0' }));
+    const r = runCli(['audit', '--dir', dir], {
+      cwd: dir,
+      env: { npm_config_registry: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /registry unreachable/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

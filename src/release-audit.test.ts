@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { groupPulls, notesToMarkdown, notesToChangelog, isBreakingChange } from './release-notes.js';
@@ -208,4 +208,87 @@ test('outdated parser separates major from minor', () => {
   assert.equal(s.major.length, 1);
   assert.equal(s.major[0].name, 'typescript');
   assert.equal(s.minor.length, 1);
+});
+
+test('scoped conventional-commit bang markers are breaking changes', () => {
+  assert.equal(isBreakingChange(pr(1, 'feat(api)!: drop the v1 endpoint', ['enhancement'])), true);
+  assert.equal(isBreakingChange(pr(2, 'fix(core)!: change error shape', ['bug'])), true);
+  assert.equal(isBreakingChange(pr(3, 'feat(api): add a new endpoint', ['enhancement'])), false);
+});
+
+test('a PR by a deleted (null-user) author does not throw', () => {
+  const ghost = { ...pr(1, 'Add dark mode', ['enhancement']), user: null } as unknown as GhPull;
+  const notes = groupPulls('v0.2.0', [ghost]);
+  assert.deepEqual(notes.contributors, ['ghost']);
+  assert.ok(notes.features[0].includes('@ghost'));
+});
+
+test('outdated parser tolerates missing fields without throwing or leaking undefined', () => {
+  const s = parseOutdated({
+    bare: {},
+    partial: { current: '1.0.0' },
+  });
+  assert.equal(s.count, 2);
+  assert.deepEqual(s.major, [{ name: 'partial', current: '1.0.0', wanted: '', latest: '' }]);
+  assert.deepEqual(s.minor, [{ name: 'bare', current: '', wanted: '', latest: '' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
+});
+
+test('audit parser ignores a malformed fixAvailable instead of rendering undefined', () => {
+  const s = parseAudit({
+    vulnerabilities: {
+      weird: { severity: 'high', title: 'Weird', fixAvailable: { name: 'weird' } },
+    },
+  });
+  assert.equal(s.details[0].fixAvailable, false);
+  assert.equal(s.details[0].fixSuggestion, undefined);
+  const md = auditToMarkdown('.', s, { count: 0, major: [], minor: [] });
+  assert.ok(!md.includes('undefined'));
+  assert.ok(md.includes('no fix available'));
+});
+
+test('audit parser tolerates v6 advisories without a module name', () => {
+  const s = parseAudit({
+    advisories: {
+      1: { severity: 'high', title: 'Old advisory', url: '', vulnerable_versions: '<2.0.0' },
+    },
+  });
+  assert.equal(s.total, 1);
+  assert.equal(s.details[0].name, 'unknown');
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
+});
+
+test('license scan reads the legacy licenses array and flags dual licensing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-licenses-dual-'));
+  try {
+    const pkg = (name: string, contents: unknown) => {
+      mkdirSync(join(dir, 'node_modules', name), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify(contents));
+    };
+    pkg('legacy', { name: 'legacy', licenses: [{ type: 'GPL-3.0' }] });
+    pkg('dual', { name: 'dual', license: 'MIT OR GPL-3.0' });
+    pkg('ok', { name: 'ok', license: 'MIT OR Apache-2.0' });
+    const s = scanLicenses(dir);
+    assert.equal(s.total, 3);
+    assert.equal(s.counts['GPL-3.0'], 1);
+    assert.deepEqual([...s.nonPermissive].sort(), ['dual', 'legacy']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('license scan follows symlinked package dirs (pnpm layout)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-licenses-link-'));
+  try {
+    const real = join(dir, 'real-pkg');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'package.json'), JSON.stringify({ name: 'linked', license: 'MIT' }));
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    symlinkSync(real, join(dir, 'node_modules', 'linked'));
+    const s = scanLicenses(dir);
+    assert.equal(s.total, 1);
+    assert.equal(s.counts['MIT'], 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

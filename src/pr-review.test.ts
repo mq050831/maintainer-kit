@@ -200,6 +200,116 @@ test('review is JSON-serializable', () => {
   assert.deepEqual(roundTripped, r);
 });
 
+test('custom riskPaths replace the defaults instead of adding to them', () => {
+  // docs/configuration.md: arrays are replaced wholesale when set.
+  const r = summarizePull(pr(), [file('src/auth/session.ts')], [], { riskPaths: ['payments'] });
+  assert.ok(!r.risks.some((x) => x.area === 'security-sensitive'), 'auth is not in the custom list');
+  const r2 = summarizePull(pr(), [file('src/payments/billing.ts')], [], { riskPaths: ['payments'] });
+  assert.ok(r2.risks.some((x) => x.area === 'security-sensitive'));
+});
+
+test('empty riskPaths means nothing is security-sensitive', () => {
+  const r = summarizePull(pr(), [file('src/auth/session.ts')], [], { riskPaths: [] });
+  assert.ok(!r.risks.some((x) => x.area === 'security-sensitive'));
+});
+
+test('a huge lockfile-only change is not a large diff', () => {
+  const r = summarizePull(
+    pr({ additions: 5000, deletions: 4000 }),
+    [file('package-lock.json', 5000, 4000)],
+    [],
+  );
+  assert.ok(!r.risks.some((x) => x.area === 'large-diff'), 'generated-file lines must not count toward diff size');
+  assert.ok(r.risks.some((x) => x.area === 'dependencies'), 'lockfile change is still flagged');
+});
+
+test('directories named contest/latest/protest are not test directories', () => {
+  const r = summarizePull(
+    pr(),
+    [file('src/contest/utils.ts'), file('src/latest/helpers.ts'), file('src/protest/form.ts')],
+    [],
+  );
+  assert.deepEqual(r.testGaps, ['src/contest/utils.ts', 'src/latest/helpers.ts', 'src/protest/form.ts']);
+});
+
+test('a validation schema file is not a database migration', () => {
+  const r = summarizePull(pr(), [file('src/schema.ts'), file('src/schema.test.ts')], []);
+  assert.ok(!r.risks.some((x) => x.area === 'data-migration'));
+  const migration = summarizePull(pr(), [file('db/migrate/001_add_users.rb')], []);
+  assert.ok(migration.risks.some((x) => x.area === 'data-migration'));
+  assert.equal(migration.risk, 'high');
+});
+
+test('package.json hunks are parsed per-hunk, not across hunk boundaries', () => {
+  const patch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,3 +1,3 @@',
+    '   "dependencies": {',
+    '-    "react": "^17.0.2",',
+    '+    "react": "^18.2.0",',
+    '@@ -10,3 +10,3 @@',
+    '-    "build": "tsc",',
+    '+    "build": "tsc -b",',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('package.json', 2, 2, patch)], []);
+  assert.deepEqual(
+    r.dependencyChanges.map((d) => d.name),
+    ['react'],
+    'the scripts "build" line in the second hunk is not a dependency',
+  );
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'config'), 'scripts change is a config change');
+});
+
+test('a no-newline marker in a package.json patch is not a config change', () => {
+  const patch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,4 +1,4 @@',
+    '   "dependencies": {',
+    '-    "react": "^18.2.0",',
+    '+    "react": "^18.3.1",',
+    '\\ No newline at end of file',
+    '   }',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('package.json', 1, 1, patch)], []);
+  assert.equal(r.dependencyChanges[0]?.bump, 'minor');
+  assert.deepEqual(r.breakingChanges, [], 'the backslash marker must not count as a non-dep change');
+});
+
+test('export type re-exports and declare exports are detected', () => {
+  const patch = [
+    '--- a/src/api.ts', '+++ b/src/api.ts',
+    '@@ -1,1 +1,2 @@',
+    "+export type { Foo } from './foo';",
+    '+export declare function bar(): void;',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('src/api.ts', 2, 0, patch), file('src/api.test.ts')], []);
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'api' && b.detail.includes('added export "Foo"')));
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'api' && b.detail.includes('added export "bar"')));
+});
+
+test('a non-semver bump has no bump key and round-trips through JSON exactly', () => {
+  const patch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,4 +1,4 @@',
+    '   "dependencies": {',
+    '-    "react": "latest",',
+    '+    "react": "1.0.0",',
+    '   }',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('package.json', 1, 1, patch)], []);
+  const dep = r.dependencyChanges.find((d) => d.name === 'react');
+  assert.ok(dep);
+  assert.equal(dep.type, 'bumped');
+  assert.ok(!('bump' in dep), 'bump must be absent, not undefined, when versions do not parse as semver');
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
+});
+
+test('a PR by a deleted (null-user) author does not throw', () => {
+  const ghost = pr({ user: null as unknown as { login: string } });
+  const r = summarizePull(ghost, [file('src/a.ts'), file('src/a.test.ts')], []);
+  assert.equal(r.author, 'ghost');
+});
+
 test('markdown includes verdict, breaking changes, deps and test gaps', () => {
   const patch = [
     '--- a/package.json', '+++ b/package.json',

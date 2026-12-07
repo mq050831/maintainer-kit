@@ -142,3 +142,27 @@ test('findDuplicates returns nothing below the 0.5 threshold', () => {
 test('findDuplicates returns nothing for a title of only stopwords', () => {
   assert.deepEqual(findDuplicates({ title: 'the bug' }, [{ number: 1, title: 'the bug' }]), []);
 });
+
+test('keywords must start at a word boundary, not inside another word', () => {
+  // "debug" contains "bug", "enforce"/"source" contain "rce",
+  // "room" contains "oom", "terrorism" contains "error" — none of
+  // these used to be misclassified only by luck of rule order.
+  assert.deepEqual(triageIssue('Debugging the login flow', 'See the attached log.').labels, ['triage-needed']);
+  assert.deepEqual(triageIssue('Enforce password policy', 'Require strong passwords.').labels, ['triage-needed']);
+  assert.deepEqual(triageIssue('Chat room feature', 'Add a chat room.').labels, ['triage-needed']);
+  assert.deepEqual(triageIssue('Terrorism content filter', 'Filter extremist content.').labels, ['triage-needed']);
+});
+
+test('word-initial keywords still match their suffixed forms', () => {
+  assert.deepEqual(triageIssue('App crashes on load', null).labels, ['bug']);
+  assert.deepEqual(triageIssue('Bugs in the parser', null).labels, ['bug']);
+  assert.deepEqual(triageIssue('RCE via upload', null).labels, ['security']);
+  assert.deepEqual(triageIssue('OOM killer fired', null).labels, ['performance']);
+});
+
+test('custom keywords must also start at a word boundary', () => {
+  const r = triageIssue('Sparse matrix support', 'Handle sparse matrices.', {
+    triageLabels: { parser: ['parse'] },
+  });
+  assert.deepEqual(r.labels, ['triage-needed'], '"parse" must not match inside "sparse"');
+});

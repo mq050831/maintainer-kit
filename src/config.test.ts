@@ -94,6 +94,43 @@ test('mergeConfig keeps defaults for unspecified keys', () => {
   assert.deepEqual(merged.generatedFilePatterns, DEFAULT_CONFIG.generatedFilePatterns);
 });
 
+test('mergeConfig rejects wrong field types, naming the field', () => {
+  assert.throws(() => mergeConfig({ riskPaths: 'auth' as unknown as string[] }), /riskPaths/);
+  assert.throws(() => mergeConfig({ riskPaths: ['auth', 42] as unknown as string[] }), /riskPaths/);
+  assert.throws(() => mergeConfig({ staleDaysIssue: 'thirty' as unknown as number }), /staleDaysIssue/);
+  assert.throws(() => mergeConfig({ staleDaysIssue: -1 }), /staleDaysIssue/);
+  assert.throws(() => mergeConfig({ staleDaysIssue: Number.NaN }), /staleDaysIssue/);
+  assert.throws(() => mergeConfig({ triageLabels: ['bug'] as unknown as Record<string, string[]> }), /triageLabels/);
+  assert.throws(
+    () => mergeConfig({ triageLabels: { bug: 'bug' as unknown as string[] } }),
+    /triageLabels\.bug/,
+  );
+});
+
+test('mergeConfig treats null as absent, like an omitted key', () => {
+  const merged = mergeConfig({ riskPaths: null as unknown as string[], staleDaysIssue: null as unknown as number });
+  assert.deepEqual(merged.riskPaths, DEFAULT_CONFIG.riskPaths);
+  assert.equal(merged.staleDaysIssue, DEFAULT_CONFIG.staleDaysIssue);
+});
+
+test('mergeConfig returns fresh arrays that never alias DEFAULT_CONFIG', async () => {
+  const merged = mergeConfig({});
+  (merged.riskPaths as string[]).push('injected');
+  assert.ok(!DEFAULT_CONFIG.riskPaths.includes('injected'));
+  await withTmpDir(async (dir) => {
+    const noFile = loadConfig(dir);
+    (noFile.testDirs as string[]).push('injected');
+    assert.ok(!DEFAULT_CONFIG.testDirs.includes('injected'));
+  });
+});
+
+test('a wrong-typed field in a config file throws naming the field', async () => {
+  await withTmpDir(async (dir) => {
+    await writeFile(join(dir, '.maintainerkit.json'), JSON.stringify({ riskPaths: 'auth' }), 'utf8');
+    assert.throws(() => loadConfig(dir), /riskPaths/);
+  });
+});
+
 test('DEFAULT_CONFIG is a complete config', () => {
   for (const key of [
     'riskPaths', 'triageLabels', 'staleDaysIssue', 'staleDaysPR',
