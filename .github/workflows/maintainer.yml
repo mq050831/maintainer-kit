@@ -91,3 +91,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node dist/cli.js contributors ${{ github.repository }}
+
+  weekly-digest:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build
+      - name: Weekly digest — health and stale
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node dist/cli.js health ${{ github.repository }} > digest.md
+          echo "" >> digest.md
+          node dist/cli.js stale ${{ github.repository }} >> digest.md
+          cat digest.md
