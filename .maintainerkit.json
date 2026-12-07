@@ -1,0 +1,1 @@
+{"generatedFilePatterns":["package-lock.json","dist/","*.min.js","*.snap"],"riskPaths":["auth","security","token","password","secret","credential","crypto","session","permission","oauth",".github/workflows","workflow"],"staleDaysIssue":60,"staleDaysPR":30,"staleExemptLabels":["pinned","wontfix","blocked","roadmap"]}
