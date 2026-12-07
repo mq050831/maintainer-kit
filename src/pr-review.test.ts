@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { summarizePull } from './pr-review.js';
+import { summarizePull, reviewToMarkdown } from './pr-review.js';
 import type { GhFile, GhPull } from './github.js';
 
 function pr(over: Partial<GhPull> = {}): GhPull {
   return {
     number: 42, title: 'Add login', body: 'Adds login flow with tests.',
     user: { login: 'alice' }, labels: [], additions: 10, deletions: 2,
-    changed_files: 1, merged_at: null, state: 'open', ...over,
+    changed_files: 1, merged_at: null, updated_at: '2026-12-01T00:00:00Z', state: 'open', ...over,
   };
 }
-function file(filename: string, additions = 10, deletions = 0): GhFile {
-  return { filename, status: 'added', additions, deletions };
+function file(filename: string, additions = 10, deletions = 0, patch?: string): GhFile {
+  return { filename, status: 'added', additions, deletions, patch };
 }
 
 test('docs-only PR is low risk', () => {
@@ -57,4 +57,164 @@ test('migration change is high risk', () => {
 test('suggested reviewers are passed through', () => {
   const r = summarizePull(pr(), [file('src/a.ts')], ['bob', 'carol']);
   assert.deepEqual(r.suggestedReviewers, ['bob', 'carol']);
+});
+
+// --- Deeper analysis ---
+
+test('added/removed exports are breaking API changes', () => {
+  const patch = [
+    '--- a/src/api.ts', '+++ b/src/api.ts',
+    '@@ -1,2 +1,2 @@',
+    '-export const oldFn = () => {};',
+    '+export function newFn() {}',
+    '+export interface Options { x: number }',
+    ' const internal = 1;',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('src/api.ts', 2, 1, patch), file('src/api.test.ts')], []);
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'api' && b.detail.includes('removed export "oldFn"')));
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'api' && b.detail.includes('added export "newFn"')));
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'api' && b.detail.includes('added export "Options"')));
+  assert.ok(r.risks.some((x) => x.area === 'breaking-change'));
+});
+
+test('breaking change without tests is needs-work', () => {
+  const patch = [
+    '--- a/src/api.ts', '+++ b/src/api.ts',
+    '@@ -1,1 +1,1 @@',
+    '-export const oldFn = () => {};',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('src/api.ts', 0, 1, patch)], []);
+  assert.equal(r.verdict, 'needs-work');
+  assert.ok(r.verdictReasons.some((x) => x.includes('breaking change')));
+});
+
+test('config/schema file change is a breaking change', () => {
+  const r = summarizePull(pr(), [file('tsconfig.json', 2, 1), file('src/x.test.ts')], []);
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'config' && b.detail.includes('tsconfig.json')));
+  const schema = summarizePull(pr(), [file('schemas/user.schema.json', 3, 0)], []);
+  assert.ok(schema.breakingChanges.some((b) => b.kind === 'config'));
+});
+
+test('major dependency bump is breaking; minor is not', () => {
+  const majorPatch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,4 +1,4 @@',
+    '   "dependencies": {',
+    '-    "react": "^17.0.2",',
+    '+    "react": "^18.2.0",',
+    '   }',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('package.json', 1, 1, majorPatch)], []);
+  assert.deepEqual(
+    r.dependencyChanges.filter((d) => d.name === 'react'),
+    [{ name: 'react', type: 'bumped', from: '^17.0.2', to: '^18.2.0', bump: 'major' }],
+  );
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'dependency' && b.detail.includes('react')));
+
+  const minorPatch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,4 +1,4 @@',
+    '   "dependencies": {',
+    '-    "react": "^18.2.0",',
+    '+    "react": "^18.3.1",',
+    '   }',
+  ].join('\n');
+  const r2 = summarizePull(pr(), [file('package.json', 1, 1, minorPatch)], []);
+  assert.equal(r2.dependencyChanges[0]?.bump, 'minor');
+  assert.equal(r2.breakingChanges.length, 0);
+});
+
+test('added and removed dependencies are classified', () => {
+  const patch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,5 +1,5 @@',
+    '   "dependencies": {',
+    '-    "left-pad": "1.3.0",',
+    '+    "new-dep": "2.0.0",',
+    '   }',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('package.json', 1, 1, patch)], []);
+  assert.ok(r.dependencyChanges.some((d) => d.name === 'left-pad' && d.type === 'removed'));
+  assert.ok(r.dependencyChanges.some((d) => d.name === 'new-dep' && d.type === 'added'));
+  assert.ok(r.breakingChanges.some((b) => b.kind === 'dependency' && b.detail.includes('left-pad')));
+});
+
+test('test gaps list per-file coverage, including __tests__ and spec dirs', () => {
+  const r = summarizePull(
+    pr(),
+    [
+      file('src/a.ts'), file('src/a.test.ts'),
+      file('src/b.ts'),
+      file('src/c.ts'), file('__tests__/c.test.ts'),
+      file('src/d.ts'), file('spec/d.ts'),
+    ],
+    [],
+  );
+  assert.deepEqual(r.testGaps, ['src/b.ts']);
+  assert.equal(r.testGap, true);
+});
+
+test('generated files are listed separately and excluded from risk scoring', () => {
+  const r = summarizePull(
+    pr(),
+    [file('dist/auth-bundle.min.js', 100, 0), file('package-lock.json', 500, 400)],
+    [],
+  );
+  assert.deepEqual(r.generatedFiles, ['dist/auth-bundle.min.js', 'package-lock.json']);
+  assert.ok(!r.risks.some((x) => x.area === 'security-sensitive'), 'auth in a generated bundle must not flag');
+  assert.ok(!r.risks.some((x) => x.area === 'test-gap'));
+});
+
+test('custom riskPaths from config are honoured', () => {
+  const r = summarizePull(pr(), [file('src/payments/billing.ts')], [], { riskPaths: ['payments', 'billing'] });
+  assert.ok(r.risks.some((x) => x.area === 'security-sensitive'));
+  const plain = summarizePull(pr(), [file('src/payments/billing.ts')], []);
+  assert.ok(!plain.risks.some((x) => x.area === 'security-sensitive'));
+});
+
+test('small well-tested PR is approved', () => {
+  const r = summarizePull(pr(), [file('src/server.ts'), file('src/server.test.ts')], ['bob']);
+  assert.equal(r.verdict, 'approve');
+  assert.deepEqual(r.verdictReasons, []);
+  assert.equal(r.risk, 'low');
+});
+
+test('large diff with no description is needs-work', () => {
+  const files = Array.from({ length: 25 }, (_, i) => file(`src/f${i}.ts`));
+  const r = summarizePull(
+    pr({ body: '', additions: 900, deletions: 200, changed_files: 25 }),
+    files,
+    [],
+  );
+  assert.equal(r.verdict, 'needs-work');
+  assert.ok(r.verdictReasons.some((x) => x.includes('large diff with no description')));
+});
+
+test('review is JSON-serializable', () => {
+  const r = summarizePull(
+    pr(),
+    [file('src/api.ts', 2, 1, '+export function f() {}'), file('package-lock.json', 10, 0)],
+    ['bob'],
+  );
+  const roundTripped = JSON.parse(JSON.stringify(r)) as typeof r;
+  assert.deepEqual(roundTripped, r);
+});
+
+test('markdown includes verdict, breaking changes, deps and test gaps', () => {
+  const patch = [
+    '--- a/package.json', '+++ b/package.json',
+    '@@ -1,4 +1,4 @@',
+    '   "dependencies": {',
+    '-    "react": "^17.0.2",',
+    '+    "react": "^18.2.0",',
+    '   }',
+  ].join('\n');
+  const r = summarizePull(pr(), [file('src/a.ts'), file('package.json', 1, 1, patch)], []);
+  const md = reviewToMarkdown(r);
+  assert.ok(md.includes('NEEDS WORK'));
+  assert.ok(md.includes('### Breaking changes'));
+  assert.ok(md.includes('### Dependency changes'));
+  assert.ok(md.includes('react'));
+  assert.ok(md.includes('### Missing tests'));
+  assert.ok(md.includes('src/a.ts'));
 });

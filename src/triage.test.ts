@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { triageIssue } from './triage.js';
+import { findDuplicates, triageIssue, triageToMarkdown } from './triage.js';
 
 test('security keywords are P0', () => {
   const r = triageIssue('Remote code execution via upload', 'An attacker can run code.');
@@ -45,4 +45,100 @@ test('unmatched issue needs human triage', () => {
   const r = triageIssue('Weird behaviour on Tuesdays', 'Something odd happens sometimes.');
   assert.deepEqual(r.labels, ['triage-needed']);
   assert.equal(r.priority, 'P2');
+});
+
+test('custom labels are added on top of built-in rules', () => {
+  const r = triageIssue('Crash in the CLI parser', 'It fails on bad input.', {
+    triageLabels: { cli: ['cli', 'parser'], area: ['parser'] },
+  });
+  assert.deepEqual(r.labels, ['bug', 'cli', 'area']);
+  assert.equal(r.priority, 'P1');
+});
+
+test('custom labels apply when no built-in rule matches', () => {
+  const r = triageIssue('CLI parser edge case', 'Odd behaviour in the parser.', {
+    triageLabels: { cli: ['cli', 'parser'] },
+  });
+  assert.deepEqual(r.labels, ['cli']);
+  assert.equal(r.priority, 'P2');
+  assert.match(r.reason, /custom label/);
+});
+
+test('custom labels are case-insensitive and do not change priority', () => {
+  const r = triageIssue('CVE-2026-9999 in CLI', 'Review the CLI surface.', {
+    triageLabels: { cli: ['CLI'] },
+  });
+  assert.deepEqual(r.labels, ['security', 'cli']);
+  assert.equal(r.priority, 'P0');
+});
+
+test('no config means no custom labels', () => {
+  const r = triageIssue('CLI parser edge case', 'Odd behaviour in the parser.');
+  assert.deepEqual(r.labels, ['triage-needed']);
+});
+
+test('changes describe labels and priority for a dry run', () => {
+  const r = triageIssue('App crashes on startup', 'It throws an error on launch.');
+  assert.ok(r.changes.includes("add label 'bug'"));
+  assert.ok(r.changes.includes("add label 'priority:P1'"));
+  assert.ok(r.changes.includes('set priority P1'));
+});
+
+test('triageToMarkdown renders the would-add-labels line', () => {
+  const r = triageIssue('App crashes on startup', 'It throws an error on launch.');
+  const md = triageToMarkdown({ number: 42, title: 'App crashes on startup' }, r);
+  assert.match(md, /would add labels: `bug`, `priority:P1`/i);
+  assert.match(md, /Would change:/);
+  assert.match(md, /issue #42/);
+});
+
+test('findDuplicates finds near-identical titles', () => {
+  const matches = findDuplicates(
+    { title: 'App crashes on startup' },
+    [
+      { number: 1, title: 'App crashes at startup' },
+      { number: 2, title: 'Dark mode request' },
+      { number: 3, title: 'App crashes on startup every time' },
+    ],
+  );
+  // #1 scores 3/4 = 0.75, #3 scores 3/5 = 0.6 — both above threshold.
+  assert.equal(matches[0].number, 1);
+  assert.equal(matches[0].score, 0.75);
+  assert.equal(matches[1].number, 3);
+  assert.equal(matches[1].score, 0.6);
+  assert.ok(matches.every((m) => m.score >= 0.5));
+  assert.ok(!matches.some((m) => m.number === 2));
+});
+
+test('findDuplicates ignores stopwords and is case-insensitive', () => {
+  const matches = findDuplicates(
+    { title: 'The bug in the login flow' },
+    [{ number: 7, title: 'BUG IN LOGIN FLOW' }],
+  );
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].score, 1);
+});
+
+test('findDuplicates returns at most 3, sorted by score desc', () => {
+  const others = [1, 2, 3, 4, 5].map((n) => ({
+    number: n,
+    title: `Login page crashes on load variant ${n} login`,
+  }));
+  const matches = findDuplicates({ title: 'Login page crashes on load' }, others);
+  assert.equal(matches.length, 3);
+  for (let i = 1; i < matches.length; i += 1) {
+    assert.ok(matches[i - 1].score >= matches[i].score);
+  }
+});
+
+test('findDuplicates returns nothing below the 0.5 threshold', () => {
+  const matches = findDuplicates(
+    { title: 'Add dark mode support' },
+    [{ number: 9, title: 'Fix memory leak in cache' }],
+  );
+  assert.deepEqual(matches, []);
+});
+
+test('findDuplicates returns nothing for a title of only stopwords', () => {
+  assert.deepEqual(findDuplicates({ title: 'the bug' }, [{ number: 1, title: 'the bug' }]), []);
 });

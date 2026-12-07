@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupPulls, notesToMarkdown } from './release-notes.js';
-import { parseAudit, parseOutdated } from './audit.js';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { groupPulls, notesToMarkdown, notesToChangelog, isBreakingChange } from './release-notes.js';
+import { parseAudit, parseOutdated, scanLicenses, auditToMarkdown } from './audit.js';
 import type { GhPull } from './github.js';
 
-function pr(number: number, title: string, labels: string[]): GhPull {
+function pr(number: number, title: string, labels: string[], opts: { body?: string | null; login?: string } = {}): GhPull {
   return {
-    number, title, body: null, user: { login: 'alice' },
+    number, title, body: opts.body ?? null, user: { login: opts.login ?? 'alice' },
     labels: labels.map((name) => ({ name })),
-    additions: 0, deletions: 0, changed_files: 0, merged_at: '2026-12-01T00:00:00Z', state: 'closed',
+    additions: 0, deletions: 0, changed_files: 0, merged_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', state: 'closed',
   };
 }
 
@@ -34,6 +37,69 @@ test('empty release notes say so', () => {
   assert.ok(md.includes('No merged pull requests'));
 });
 
+test('release notes list unique contributors and first-timers', () => {
+  const notes = groupPulls('v0.2.0', [
+    pr(1, 'Add dark mode', ['enhancement'], { login: 'alice' }),
+    pr(2, 'Fix crash', ['bug'], { login: 'bob' }),
+    pr(3, 'Refactor', [], { login: 'alice' }),
+  ], new Set(['alice']));
+  assert.deepEqual(notes.contributors, ['alice', 'bob']);
+  assert.deepEqual(notes.firstTimers, ['bob']);
+  const md = notesToMarkdown(notes);
+  assert.ok(md.includes('@alice'));
+  assert.ok(md.includes('@bob (first contribution'));
+});
+
+test('release notes without previous contributors list no first-timers', () => {
+  const notes = groupPulls('v0.2.0', [pr(1, 'Add dark mode', ['enhancement'], { login: 'alice' })]);
+  assert.deepEqual(notes.firstTimers, []);
+});
+
+test('breaking changes detected from label, feat! and BREAKING CHANGE', () => {
+  const byLabel = pr(1, 'Rename API', ['breaking-change']);
+  const byBang = pr(2, 'feat!: drop Node 18 support', ['enhancement']);
+  const byBody = pr(3, 'Change config format', [], { body: 'BREAKING CHANGE: config keys renamed' });
+  const plain = pr(4, 'Add dark mode', ['enhancement']);
+  assert.equal(isBreakingChange(byLabel), true);
+  assert.equal(isBreakingChange(byBang), true);
+  assert.equal(isBreakingChange(byBody), true);
+  assert.equal(isBreakingChange(plain), false);
+  const notes = groupPulls('v0.2.0', [byLabel, byBang, byBody, plain]);
+  assert.equal(notes.breaking.length, 3);
+  // Breaking PRs stay in their normal group too.
+  assert.equal(notes.features.length, 2);
+  const md = notesToMarkdown(notes);
+  assert.ok(md.includes('Breaking changes'));
+  assert.ok(md.indexOf('Breaking changes') < md.indexOf('Features'));
+});
+
+test('compare URL built only for real versions', () => {
+  const notes = groupPulls('v0.2.0', [pr(1, 'Add dark mode', ['enhancement'])], undefined,
+    { since: 'v0.1.0', repoSlug: 'mq050831/maintainer-kit' });
+  assert.equal(notes.compareUrl, 'https://github.com/mq050831/maintainer-kit/compare/v0.1.0...v0.2.0');
+  const unreleased = groupPulls('Unreleased', [], undefined, { since: 'v0.1.0', repoSlug: 'mq050831/maintainer-kit' });
+  assert.equal(unreleased.compareUrl, undefined);
+  const sinceLabel = groupPulls('Since v0.1.0', [], undefined, { since: 'v0.1.0', repoSlug: 'mq050831/maintainer-kit' });
+  assert.equal(sinceLabel.compareUrl, undefined);
+  const noSlug = groupPulls('v0.2.0', [], undefined, { since: 'v0.1.0' });
+  assert.equal(noSlug.compareUrl, undefined);
+});
+
+test('changelog output is Keep-a-Changelog style with breaking first', () => {
+  const notes = groupPulls('v0.2.0', [
+    pr(1, 'feat!: drop Node 18', ['enhancement']),
+    pr(2, 'Add dark mode', ['enhancement']),
+    pr(3, 'Fix crash', ['bug']),
+  ]);
+  const changelog = notesToChangelog(notes, '2026-12-08');
+  assert.ok(changelog.startsWith('## [v0.2.0] - 2026-12-08'));
+  assert.ok(changelog.includes('### Breaking changes'));
+  assert.ok(changelog.includes('### Added'));
+  assert.ok(changelog.includes('### Fixed'));
+  assert.ok(changelog.indexOf('Breaking changes') < changelog.indexOf('### Added'));
+  assert.ok(changelog.includes('Add dark mode (#2)'));
+});
+
 test('audit parser counts severities', () => {
   const s = parseAudit({
     vulnerabilities: {
@@ -53,6 +119,84 @@ test('audit parser handles empty input', () => {
   const s = parseAudit({});
   assert.equal(s.total, 0);
   assert.deepEqual(s.top, []);
+  assert.deepEqual(s.details, []);
+});
+
+test('audit parser surfaces CVE-level detail and fix suggestions', () => {
+  const s = parseAudit({
+    vulnerabilities: {
+      lodash: {
+        severity: 'high',
+        range: '<4.17.21',
+        via: [{ name: 'lodash', title: 'Prototype Pollution in lodash', url: 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm', range: '<4.17.21' }],
+        fixAvailable: { name: 'lodash', version: '4.17.21', isSemVerMajor: false },
+      },
+      minimist: {
+        severity: 'critical',
+        range: '<1.2.7',
+        via: ['minimist'],
+        fixAvailable: { name: 'minimist', version: '1.2.8', isSemVerMajor: true },
+      },
+      qs: { severity: 'low', title: 'Minor', via: [], fixAvailable: false },
+    },
+  });
+  assert.equal(s.total, 3);
+  assert.equal(s.details[0].name, 'minimist');
+  const lodash = s.details.find((d) => d.name === 'lodash')!;
+  assert.equal(lodash.title, 'Prototype Pollution in lodash');
+  assert.equal(lodash.url, 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm');
+  assert.equal(lodash.range, '<4.17.21');
+  assert.equal(lodash.fixSuggestion, 'update lodash to >=4.17.21');
+  const minimist = s.details.find((d) => d.name === 'minimist')!;
+  assert.ok(minimist.title.includes('via minimist'));
+  assert.ok(minimist.fixSuggestion!.includes('major version bump'));
+  const qs = s.details.find((d) => d.name === 'qs')!;
+  assert.equal(qs.fixAvailable, false);
+  assert.equal(qs.fixSuggestion, undefined);
+  const md = auditToMarkdown('.', s, { count: 0, major: [], minor: [] });
+  assert.ok(md.includes('GHSA-35jh-r3h4-6jhm'));
+  assert.ok(md.includes('update lodash to >=4.17.21'));
+  assert.ok(md.includes('no fix available'));
+});
+
+test('license scan counts licenses and flags non-permissive ones', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-licenses-'));
+  try {
+    const pkg = (name: string, license: string) => {
+      mkdirSync(join(dir, 'node_modules', name), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, license }));
+    };
+    pkg('a', 'MIT');
+    pkg('b', 'MIT');
+    pkg('c', 'Apache-2.0');
+    pkg('d', 'GPL-3.0');
+    mkdirSync(join(dir, 'node_modules', '@scope', 'e'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', '@scope', 'e', 'package.json'), JSON.stringify({ name: '@scope/e', license: 'ISC' }));
+    const s = scanLicenses(dir);
+    assert.equal(s.available, true);
+    assert.equal(s.total, 5);
+    assert.equal(s.counts['MIT'], 2);
+    assert.equal(s.counts['Apache-2.0'], 1);
+    assert.equal(s.counts['ISC'], 1);
+    assert.deepEqual(s.nonPermissive, ['d']);
+    const md = auditToMarkdown(dir, parseAudit({}), { count: 0, major: [], minor: [] }, s);
+    assert.ok(md.includes('MIT: 2'));
+    assert.ok(md.includes('Non-permissive licenses detected'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('license scan reports unavailable without node_modules', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-nolic-'));
+  try {
+    const s = scanLicenses(dir);
+    assert.equal(s.available, false);
+    const md = auditToMarkdown(dir, parseAudit({}), { count: 0, major: [], minor: [] }, s);
+    assert.ok(md.includes('Licenses unavailable (run npm install)'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('outdated parser separates major from minor', () => {
