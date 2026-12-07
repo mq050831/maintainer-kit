@@ -19,6 +19,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GitHub, parseRepoSlug, resolveToken } from './github.js';
 import { loadConfig } from './config.js';
 import { reviewToMarkdown, summarizePull } from './pr-review.js';
@@ -212,6 +213,13 @@ async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
   out(flags, markdown, review);
 }
 
+/** Whether triage will write labels: --apply requests it, --dry-run vetoes
+ *  it. A dry run never writes, even when --apply was also passed. Exported
+ *  for tests (cli.ts runs main() only when invoked as the CLI binary). */
+export function resolveWriteMode(apply: boolean, dryRun: boolean): boolean {
+  return apply && !dryRun;
+}
+
 async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
   if (rest.length < 1) throw new Error('triage needs <owner/repo> — usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]');
   if (rest.length > 1) throw new Error(`triage takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]`);
@@ -219,7 +227,7 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
   const config = loadConfig();
   // --dry-run wins over --apply: a dry run never writes, even if --apply
   // was also passed (previously --dry-run was parsed but ignored).
-  const willWrite = flags.apply && !flags.dryRun;
+  const willWrite = resolveWriteMode(flags.apply, flags.dryRun);
   // Fail fast: any write needs a token, before any triage work happens.
   if (willWrite && !tokenFor(flags)) {
     throw new Error('--apply needs a GitHub token: pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). Without a token, triage runs as a dry run and changes nothing.');
@@ -445,11 +453,15 @@ async function main(): Promise<void> {
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);
 }
 
-main().catch((err: unknown) => {
-  // Redact any token-shaped string before printing: an error that quotes
-  // back user input (e.g. a token pasted as a repo slug) must not leak it.
-  const message = redact((err as Error).message ?? String(err));
-  const hint = hintFor(message);
-  console.error(`maintainer-kit: ${message}${hint ? `\n${hint}` : ''}`);
-  process.exit(1);
-});
+const invokedAsCli = process.argv[1] !== undefined
+  && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedAsCli) {
+  main().catch((err: unknown) => {
+    // Redact any token-shaped string before printing: an error that quotes
+    // back user input (e.g. a token pasted as a repo slug) must not leak it.
+    const message = redact((err as Error).message ?? String(err));
+    const hint = hintFor(message);
+    console.error(`maintainer-kit: ${message}${hint ? `\n${hint}` : ''}`);
+    process.exit(1);
+  });
+}

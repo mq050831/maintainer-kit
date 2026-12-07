@@ -277,12 +277,16 @@ test('--help lists the new health and first-issue commands', () => {
   assert.match(r.stdout, /MAINTAINER_KIT_CACHE_TTL_MS/);
 });
 
-test('triage --apply --dry-run without a token stays a dry run', () => {
-  // --dry-run wins over --apply: no token error, no writes, exit 0 on a
-  // repo with no open issues (no network beyond the public read).
-  const r = runCli(['triage', 'mq050831/maintainer-kit', '--apply', '--dry-run']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /No open issues to triage/);
+test('--dry-run wins over --apply: a dry run never writes', async () => {
+  // Unit-level (no network): the write decision is a pure function of the
+  // two flags. The CLI test below used to assert this over the live API
+  // and flaked on GitHub rate limits; the subprocess path is covered by
+  // the --apply-without-token test instead.
+  const { resolveWriteMode } = await import('./cli.js');
+  assert.equal(resolveWriteMode(false, false), false);
+  assert.equal(resolveWriteMode(true, false), true);
+  assert.equal(resolveWriteMode(false, true), false);
+  assert.equal(resolveWriteMode(true, true), false);
 });
 
 test('pr-review --comment without a token fails fast with a clear error', () => {
