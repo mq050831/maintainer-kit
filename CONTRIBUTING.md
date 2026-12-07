@@ -13,7 +13,7 @@ git clone https://github.com/mq050831/maintainer-kit.git
 cd maintainer-kit
 npm install
 npm run build   # tsc, outputs to dist/
-npm test        # node:test, no network — 57 tests
+npm test        # node:test, no network — 245 tests
 ```
 
 Run the CLI from source with `node dist/cli.js <command>` (or
@@ -71,9 +71,10 @@ and never paste a token into a command line in a shared terminal.
 ## Release process
 
 1. Bump `version` in `package.json`.
-2. Update `CHANGELOG.md` — generate the section with
+2. Create or update `CHANGELOG.md` — generate the section with
    `node dist/cli.js release-notes mq050831/maintainer-kit --since <prev-tag> --version v<X.Y.Z> --changelog`
-   and paste it at the top.
+   and paste it at the top. (There is no `CHANGELOG.md` in the repo yet;
+   the first release creates it.)
 3. Commit, tag `v<X.Y.Z>`, and push the tag:
    `git tag v0.2.0 && git push origin v0.2.0`.
 4. Verify the tag build passes in CI (`.github/workflows/maintainer.yml`

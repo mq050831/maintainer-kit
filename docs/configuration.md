@@ -15,12 +15,13 @@ the file.
   // wholesale when set — include the defaults you still want.
   "riskPaths": ["workflow", "deploy", "billing"],
 
-  // Issue triage: keyword -> extra labels to apply when the keyword
-  // appears in an issue title/body. Merged with the built-in rules;
-  // custom labels never change the priority.
+  // Issue triage: label -> keywords that trigger it. When any keyword
+  // appears in an issue title/body, the label is added. Keywords match
+  // at a word boundary, so `bug` won't match `debug`. Merged with the
+  // built-in rules; custom labels never change the priority.
   "triageLabels": {
-    "flaky": ["flaky-test"],
-    "a11y": ["accessibility"]
+    "flaky": ["flaky", "intermittent"],
+    "a11y": ["accessibility", "a11y"]
   },
 
   // Stale thresholds, in days without an update.
@@ -47,7 +48,7 @@ When no config file is found, these apply:
 | Field | Default |
 | --- | --- |
 | `riskPaths` | `auth`, `security`, `token`, `password`, `secret`, `credential`, `crypto`, `session`, `permission`, `oauth` |
-| `triageLabels` | `security` → `security`; `bug` → `bug`; `performance` → `performance`; `enhancement` → `enhancement`; `documentation` → `documentation`; `question` → `question` |
+| `triageLabels` | Label → keywords that trigger it: `security` → [`security`]; `bug` → [`bug`]; `performance` → [`performance`]; `enhancement` → [`enhancement`]; `documentation` → [`documentation`]; `question` → [`question`] |
 | `staleDaysIssue` | `30` |
 | `staleDaysPR` | `14` |
 | `staleExemptLabels` | `pinned`, `wontfix`, `blocked` |
@@ -63,11 +64,17 @@ When no config file is found, these apply:
   set — include the defaults you still want.
 - `triageLabels` is **shallow-merged**: your keys add to (or override)
   the defaults, key by key.
+- Values of the wrong type are rejected with a clear error naming the
+  field (e.g. `riskPaths` must be an array of strings,
+  `staleDaysIssue` a non-negative number). `null` counts as absent,
+  like an omitted key.
 
 ## Example
 
 This repo ships its own config at the repository root — see
 [`.maintainerkit.json`](../.maintainerkit.json). It adds the
-`.github/workflows` directory to the risk paths, relaxes the stale
-thresholds to 60 days for issues and 30 for PRs, and treats `dist/` as
-generated.
+`.github/workflows` directory and `workflow` to the risk paths, relaxes
+the stale thresholds to 60 days for issues and 30 for PRs, adds
+`roadmap` to the stale-exempt labels, and replaces the generated-file
+list with a shorter one (`package-lock.json`, `dist/`, `*.min.js`,
+`*.snap`).

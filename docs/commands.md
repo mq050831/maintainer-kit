@@ -9,52 +9,89 @@ Global flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--token <token>` | GitHub token (or `GITHUB_TOKEN` env). Read-only unless `--apply`. |
+| `--token <token>` | GitHub token (or `GITHUB_TOKEN` / `GH_TOKEN` env). Read-only unless `--apply`. Prefer the env var: a flag value can show up in shell history and process listings. |
 | `--json` | Print machine-readable JSON instead of Markdown. |
-| `--help`, `-h` | Show usage. |
+| `--help`, `-h` | Show usage. `--help` / `-h` work anywhere, including after a command. |
 
-## `pr-review <owner/repo> <pr-number>`
+Environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `GITHUB_TOKEN` / `GH_TOKEN` | GitHub token, same as `--token`. |
+| `MAINTAINER_KIT_CACHE_DIR` | Opt-in cache directory for GitHub GET responses (off by default; entries expire after 1 hour, or `MAINTAINER_KIT_CACHE_TTL_MS` milliseconds). Cache entries are keyed per token, so a cached response from one auth context is never served to another. |
+
+## `pr-review <owner/repo> <pr-number> [--comment]`
 
 Summarize a pull request diff: files changed, risk areas, test gaps, and
 suggested reviewers from recent committers on the touched files.
 
 ```sh
 maintainer-kit pr-review microsoft/vscode 352415
-maintainer-kit pr-review facebook/react 32700 --json
+maintainer-kit pr-review facebook/react 38547 --json
+maintainer-kit pr-review microsoft/vscode 352415 --comment  # post the review as a PR comment (needs a token)
 ```
 
 Risk is rule-based and transparent: security-sensitive paths (`auth`,
 `token`, `crypto`, … — see `riskPaths` in
 [configuration](configuration.md)), migrations, lockfiles, CI workflows,
 diff size, missing tests, and missing PR descriptions are each flagged
-with a level (`low`/`medium`/`high`). Suggested reviewers come from the
+with a level (`low`/`medium`/`high`). "Migrations" means files under a
+`migrations/` or `db/migrate/` directory, `.sql` files, or
+`migrate*`/`migration*`-named files — a validation-schema file such as
+`src/schema.ts` is not flagged. Suggested reviewers come from the
 last five committers on each touched file (up to five files), excluding
 the PR author. Generated files (see `generatedFilePatterns`) are excluded
 from risk scoring.
 
-## `triage <owner/repo> [--apply] [--dry-run]`
+`--comment` posts the rendered review as a comment on the PR via the
+GitHub API. It needs a token and fails fast without one; without
+`--comment` the command is read-only.
+
+## `triage <owner/repo> [--apply] [--dry-run] [--close-duplicates]`
 
 Label and prioritize open issues from title/body keywords, in severity
 order: security → P0, crash/data loss → P0, bug → P1, performance → P1,
-feature → P2, docs/question → P3. Anything unmatched gets
-`triage-needed` at P2 for a human to look at. Custom keyword → label
-rules from `.maintainerkit.json` (`triageLabels`) are added on top of the
-built-in rules. Near-duplicate titles are flagged so you can close dupes
-instead of triaging them twice.
+feature → P2, docs/question → P3. Keywords match at a word boundary, so
+`bug` won't match `debug` and `rce` won't match `force`. Anything
+unmatched gets `triage-needed` at P2 for a human to look at, unless a
+custom label rule matches — then the custom label(s) replace
+`triage-needed` (still P2).
+Custom label → keyword rules from `.maintainerkit.json`
+(`triageLabels`: a label is added when any of its keywords appears in
+the title/body) are added on top of the built-in rules. Near-duplicate
+titles are flagged so you can close dupes instead of triaging them
+twice.
 
 ```sh
 maintainer-kit triage mq050831/maintainer-kit            # dry run: shows what would change
 maintainer-kit triage mq050831/maintainer-kit --dry-run  # same, explicit
 maintainer-kit triage mq050831/maintainer-kit --apply    # writes labels back to GitHub
+maintainer-kit triage mq050831/maintainer-kit --apply --close-duplicates  # also closes high-confidence duplicates
 ```
 
 `--dry-run` (the default behaviour) prints the labels and priority each
 issue *would* get, without touching GitHub. `--apply` writes the labels
 (including `priority:P0`…`P3`) via the GitHub API and needs a token with
-repo scope. `--apply --dry-run` previews the exact changes `--apply`
-would make.
+repo scope; without a token it fails before doing any work. `--dry-run`
+wins over `--apply`: `--apply --dry-run` is a safe preview that writes
+nothing.
 
-## `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog]`
+`--close-duplicates` (with `--apply`) closes an issue when it duplicates
+an older open issue with a similarity score of 0.8 or higher: it posts a
+comment linking the older issue ("Closing as a duplicate of #N") and then
+closes it. Without `--apply` it only previews what would be closed. It
+needs a token.
+
+## `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>]`
+
+Group merged PRs since a tag into Features / Bug fixes / Documentation /
+Other, ready to paste into a GitHub release.
+
+```sh
+maintainer-kit release-notes facebook/react --since v19.2.0 --version v19.2.1
+maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0 --changelog
+maintainer-kit release-notes facebook/react --since v19.2.0 --version v19.2.1 --write CHANGELOG.md
+```
 
 Group merged PRs since a tag into Features / Bug fixes / Documentation /
 Other, ready to paste into a GitHub release.
@@ -65,11 +102,15 @@ maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0
 ```
 
 Grouping is by PR label (`enhancement`/`feature`, `bug`/`fix`,
-`documentation`/`docs`); unlabelled PRs go under Other. The output also
-includes:
+`documentation`/`docs`); unlabelled PRs go under Other. At most the 500
+most recently updated closed PRs are considered. If `--since` names a
+tag that doesn't exist, the CLI warns on stderr and covers all merged
+PRs in that range instead — check the tag name or drop `--since`. The
+output also includes:
 
 - **Breaking changes** — PRs with the `breaking-change` label, a
-  conventional-commit `!` marker (`feat!: …`, `fix!: …`), or a
+  conventional-commit `!` marker (`feat!: …`, `fix!: …`, including the
+  scoped form `feat(api)!:`), or a
   `BREAKING CHANGE` note in the title or body. They stay in their normal
   group as well.
 - **Contributors** — every unique PR author, in order of first
@@ -86,11 +127,22 @@ then `Added` / `Fixed` / `Changed` subsections and a contributors list.
 Paste it at the top of `CHANGELOG.md` (under the `## [Unreleased]`
 section, if you keep one).
 
+`--write <file>` does that for you: it prepends the generated section to
+`<file>`, creating the file with a `# Changelog` header when it doesn't
+exist. It needs `--version` (the version names the section). Running it
+twice with the same version is safe — the second run refuses to duplicate
+the section and says so instead of writing.
+
 ## `audit [--dir <path>]`
 
 Run `npm audit` and `npm outdated` in `--dir` (default: current
-directory) and summarize. Fully offline — all data comes from local npm
-commands and local files.
+directory) and summarize. `--dir` must be an existing directory
+containing a `package.json`; otherwise the command fails with a clear
+error instead of reporting a false clean audit. The CLI itself makes no
+network calls, but `npm audit` and `npm outdated` query the npm
+registry for their data — only the license scan is fully local. If
+`npm audit` cannot reach the registry, the report warns that the counts
+are incomplete instead of silently showing 0 vulnerabilities.
 
 ```sh
 maintainer-kit audit
@@ -107,14 +159,15 @@ The report includes:
 - **Fix suggestions** — e.g. `update lodash to >=4.17.21`. Major-version
   bumps are flagged so you can check for breaking changes first. When no
   fix exists, the report says so.
-- Major vs. minor updates from `npm outdated`.
+- Major updates from `npm outdated`, listed individually; minor updates
+  are only counted in the header line.
 - **License summary** — counts by license read from
   `node_modules/*/package.json` (no network), with non-permissive
   licenses (GPL/AGPL/LGPL/SSPL, …) flagged as a warning. If
   `node_modules` is absent, the report says
   "licenses unavailable (run npm install)".
 
-## `stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]`
+## `stale <owner/repo> [--days-issue <n>] [--days-pr <n>]`
 
 Find open issues and PRs that have gone quiet: no update for
 `staleDaysIssue` days (issues) or `staleDaysPR` days (PRs), from
@@ -135,6 +188,7 @@ Read-only: it prints a report and never writes to the repo.
 Summarize contributors from commit history: who committed, how many
 commits each, and the date range of their activity. Commits from an email
 not linked to a GitHub account fall back to the commit author name.
+Without `--since`, the latest 300 commits are covered.
 
 ```sh
 maintainer-kit contributors mq050831/maintainer-kit
@@ -144,3 +198,38 @@ maintainer-kit contributors mq050831/maintainer-kit --json
 
 `--since` takes an ISO date (`YYYY-MM-DD`); only commits on or after
 that date count. Output is a ranked table (most commits first).
+
+## `health <owner/repo>`
+
+A repo health scorecard, 0–100, across four areas worth 25 points each:
+
+- **Documentation** — README, license (SPDX known), CONTRIBUTING guide, code of conduct.
+- **Automation** — CI workflow files, issue templates, pull request template.
+- **Responsiveness** — median time to first response on a sample of recent issues, and how much is stale.
+- **Community** — open/closed issue and PR ratio, and bus factor: the top contributor's share of counted commits (over 50% is flagged as a risk).
+
+```sh
+maintainer-kit health mq050831/maintainer-kit
+maintainer-kit health facebook/react --json
+```
+
+Read-only. The counts come from the GitHub API; when the search API
+refuses a repo (it returns 422 for some large public repos), open counts
+fall back to the capped list fetch and the report says so instead of
+pretending the numbers are exact.
+
+## `first-issue <owner/repo> [--limit <n>]`
+
+Rank open issues by how approachable they are for a first-time
+contributor, most approachable first (default: top 10). Issues labeled
+`good first issue` / `help wanted` / `beginner-friendly` rank up; short,
+well-described bodies and quiet threads (few comments) rank up; security
+labels, very long bodies, many comments, and stale issues rank down.
+Each entry explains its score so the ranking is checkable.
+
+```sh
+maintainer-kit first-issue facebook/react --limit 5
+maintainer-kit first-issue mq050831/maintainer-kit --json
+```
+
+Read-only.

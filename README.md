@@ -36,15 +36,16 @@ bookkeeping around them.
 
 | Command | What it does |
 | --- | --- |
-| `pr-review <owner/repo> <n>` | Summarizes a PR diff: files changed, risk areas (security-sensitive files, migrations, lockfiles, large diffs, CI changes), test gaps, and suggested reviewers from recent committers on the touched files. |
-| `triage <owner/repo> [--apply] [--dry-run]` | Labels and prioritizes open issues from title/body keywords (security → P0, crash/data loss → P0, bug → P1, performance → P1, feature → P2, docs/question → P3), flags near-duplicates, and honors custom label rules from `.maintainerkit.json`. `--dry-run` (default) previews; `--apply` writes the labels back to GitHub. |
-| `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog]` | Groups merged PRs since a tag into Features / Bug fixes / Documentation / Other, with a breaking-changes section, a contributors list with first-time callouts, and a compare link. `--changelog` renders a Keep-a-Changelog-style section for `CHANGELOG.md`. |
-| `audit [--dir <path>]` | Runs `npm audit` and `npm outdated` and summarizes vulnerabilities by severity with CVE-level detail (advisory title, URL, affected range, fix available), fix suggestions, major/minor updates, and a license summary from `node_modules`. |
+| `pr-review <owner/repo> <n> [--comment]` | Summarizes a PR diff: files changed, risk areas (security-sensitive files, migrations, lockfiles, large diffs, CI changes), test gaps, breaking changes, a verdict, and suggested reviewers from recent committers on the touched files. `--comment` posts the review as a PR comment (needs a token). |
+| `triage <owner/repo> [--apply] [--dry-run] [--close-duplicates]` | Labels and prioritizes open issues from title/body keywords (security → P0, crash/data loss → P0, bug → P1, performance → P1, feature → P2, docs/question → P3), flags near-duplicates, and honors custom label rules from `.maintainerkit.json`. `--dry-run` (default) previews; `--apply` writes the labels back to GitHub. `--close-duplicates` with `--apply` closes issues that duplicate an older one (score ≥ 0.8). |
+| `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>]` | Groups merged PRs since a tag into Features / Bug fixes / Documentation / Other, with a breaking-changes section, a contributors list with first-time callouts, and a compare link. `--changelog` renders a Keep-a-Changelog-style section for `CHANGELOG.md`; `--write <file>` prepends it to the file (never duplicates a version). |
+| `audit [--dir <path>]` | Runs `npm audit` and `npm outdated` and summarizes vulnerabilities by severity with CVE-level detail (advisory title, URL, affected range, fix available), fix suggestions, major/minor updates, and a license summary from `node_modules`. Warns instead of reporting zero when the registry is unreachable. |
 | `stale <owner/repo> [--days-issue <n>] [--days-pr <n>]` | Lists open issues and PRs gone quiet past the configured thresholds (defaults: 30 days for issues, 14 for PRs), skipping exempt labels. Read-only. |
 | `contributors <owner/repo> [--since <date>]` | Ranks contributors from commit history: commit counts and first/last seen dates. |
+| `health <owner/repo>` | Repo health scorecard (0–100) across documentation, automation, responsiveness, and community — README/license/CONTRIBUTING, CI workflows, templates, stale counts, bus factor, open/closed ratio, median time to first response. |
+| `first-issue <owner/repo> [--limit <n>]` | Ranks open issues by approachability for newcomers: good-first-issue/help-wanted labels, short well-described bodies, few comments; security labels and stale issues rank down. |
 
-Read-only by default. Only `triage --apply` writes anything, and it needs
-a token. See [docs/commands.md](docs/commands.md) for the full command
+Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release-notes --write <file>` (CHANGELOG). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
 reference and [docs/configuration.md](docs/configuration.md) for the
 optional `.maintainerkit.json` config file.
 
@@ -64,7 +65,7 @@ npm link   # or run: node dist/cli.js <command>
 
 ```sh
 # Review a pull request (public repos need no token)
-maintainer-kit pr-review facebook/react 32700
+maintainer-kit pr-review facebook/react 38547
 
 # Triage open issues (dry run)
 maintainer-kit triage mq050831/maintainer-kit
@@ -85,6 +86,10 @@ maintainer-kit audit
 maintainer-kit stale mq050831/maintainer-kit
 maintainer-kit contributors mq050831/maintainer-kit --since 2026-01-01
 
+# Repo health scorecard and good first issues
+maintainer-kit health mq050831/maintainer-kit
+maintainer-kit first-issue facebook/react --limit 5
+
 # Machine-readable output for any command
 maintainer-kit pr-review owner/repo 12 --json
 ```
@@ -98,17 +103,63 @@ $ maintainer-kit pr-review microsoft/vscode 352415
 ```
 
 ```text
-## Maintainer review — PR #352415: sessions: reuse notification for inbox priorities hint
+## Maintainer review — PR #352415: sessions: improve inbox priorities hint and responsiveness
 
 - Author: @meganrogge
-- Change: 15 files, +746/-249
+- Change: 17 files, +838/-258
 - Overall risk: **HIGH**
+- Verdict: **NEEDS WORK** — high-risk area(s): security-sensitive, breaking-change; breaking change without test coverage
 
 ### Risk areas
-- [high] **security-sensitive** — Touches auth/security surface: src/vs/sessions/contrib/sessions/test/browser/sessionsList.test.ts, src/vs/workbench/contrib/sessions/browser/media/sessionsList.css, src/vs/workbench/contrib/sessions/browser/sessionInboxPrioritiesActions.ts
+- [medium] **large-diff** — 17 files, +838/-258 lines — consider splitting the change.
+- [high] **security-sensitive** — Touches auth/security surface: src/vs/sessions/contrib/sessions/test/browser/sessionsList.test.ts, src/vs/workbench/contrib/sessions/browser/media/sessionsList.css, src/vs/workbench/contrib/sessions/browser/sessionInboxDecisionsService.ts
+- [medium] **test-gap** — No test touched for: src/vs/workbench/browser/parts/views/viewNotification.ts, src/vs/workbench/contrib/sessions/browser/sessionsConfiguration.ts, src/vs/workbench/contrib/sessions/browser/views/sessionsListCommon.ts, src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts
+- [high] **breaking-change** — 3 breaking change(s): src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotificationActionKind"; src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotification"; src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts: added export "SessionNotificationRenderer"
+
+### Breaking changes
+- **api** — src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotificationActionKind"
+- **api** — src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotification"
+- **api** — src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts: added export "SessionNotificationRenderer"
+
+### Missing tests
+- `src/vs/workbench/browser/parts/views/viewNotification.ts` has no matching test touched
+- `src/vs/workbench/contrib/sessions/browser/sessionsConfiguration.ts` has no matching test touched
+- `src/vs/workbench/contrib/sessions/browser/views/sessionsListCommon.ts` has no matching test touched
+- `src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts` has no matching test touched
 
 ### Suggested reviewers
 @chryw, @lszomoru, @benibenj, @sandy081, @gcgarriga
+
+> Generated by maintainer-kit.
+```
+
+And a health scorecard for this repo itself (2026-12-08):
+
+```sh
+$ maintainer-kit health mq050831/maintainer-kit
+```
+
+```text
+# Repo health — mq050831/maintainer-kit
+
+**Overall score: 46/100**
+
+| Area | Score | Notes |
+| --- | ---: | --- |
+| documentation | 22/25 | README present (+10). License present (MIT) (+8). CONTRIBUTING guide present (+4). No code of conduct (+0). |
+| automation | 8/25 | 1 CI workflow found (maintainer.yml) (+8). No issue templates (+0). No pull request template (+0). |
+| responsiveness | 15/25 | Median first-response time unknown — no sampled issue had a comment (+5 of 15). Nothing open, so nothing is stale (+10). |
+| community | 1/25 | No issues or PRs on record — closure rate unknown (+0). Top contributor wrote 100% of commits — bus factor risk (+1). |
+
+> ⚠️ **Bus factor risk:** the top contributor wrote 100% of counted commits.
+
+## Raw signals
+
+- Issues: 0 open / 0 closed (0 stale)
+- PRs: 0 open / 0 closed (0 stale)
+- Median first response: unknown
+- CI workflows: maintainer.yml
+- Contributors counted: 1 (6 commits)
 
 > Generated by maintainer-kit.
 ```
@@ -121,32 +172,38 @@ $ maintainer-kit pr-review microsoft/vscode 352415
   with a level (`low`/`medium`/`high`). No heuristics are hidden.
 - **Triage** matches keywords in order of severity — security first,
   then data loss/crash, then bug, performance, feature, docs, question.
-  Anything unmatched gets `triage-needed` at P2 for a human to look at.
-  Custom keyword → label rules from `.maintainerkit.json` are added on
-  top and never change the priority.
+  Anything unmatched gets `triage-needed` at P2 for a human to look at,
+  unless a custom label rule matches — then the custom label(s) replace
+  `triage-needed` (still P2).
+  Custom label rules from `.maintainerkit.json` (`label → keywords`) are
+  added on top and never change the priority.
 - **Suggested reviewers** come from the last five committers on each
   touched file (up to five files), excluding the PR author.
 - **Release notes** group by PR label (`enhancement`/`feature`,
   `bug`/`fix`, `documentation`/`docs`); unlabelled PRs go under Other.
   Breaking changes are detected from the `breaking-change` label, a
-  `feat!`/`fix!` marker, or a `BREAKING CHANGE` note, and stay in their
+  conventional-commit `!` marker (`feat!: …`, `fix!: …`, and the like),
+  or a `BREAKING CHANGE` note, and stay in their
   normal group too.
 - **Audit** parses `npm audit --json` (including each advisory's title,
   URL, affected range, and `fixAvailable`) and `npm outdated --json`,
-  plus a license scan of `node_modules`. Everything is local — no
-  network calls.
+  plus a license scan of `node_modules`. The CLI itself makes no network
+  calls, but `npm audit` and `npm outdated` query the npm registry for
+  their data — only the license scan is fully local. If `npm audit`
+  cannot reach the registry, the report shows 0 vulnerabilities, so a
+  suspiciously clean audit is worth a second look.
 
 ## Use it in CI
 
 `.github/workflows/maintainer.yml` runs `pr-review` on every pull request
 and posts the summary as a comment, triages newly opened issues, and runs
-a weekly dependency audit. Copy that file into any repo to get the same
-workflow.
+a weekly dependency audit, stale report, and contributors report. Copy
+that file into any repo to get the same workflow.
 
 ## Tests
 
 ```sh
-npm test   # 78 tests, node:test, no network
+npm test   # 245 tests, node:test, no network
 ```
 
 ## Roadmap
@@ -156,6 +213,10 @@ npm test   # 78 tests, node:test, no network
 - [x] Stale issue/PR detection (`stale`)
 - [x] Contributor ranking (`contributors`)
 - [x] Repo config file (`.maintainerkit.json`)
+- [x] Repo health scorecard (`health`)
+- [x] Good-first-issue ranking (`first-issue`)
+- [x] `release-notes --write` (prepend to CHANGELOG.md, never duplicates)
+- [x] `pr-review --comment` and `triage --close-duplicates` (opt-in writes)
 - [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects

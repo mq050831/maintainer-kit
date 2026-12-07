@@ -22,14 +22,14 @@ npm link   # or run: node dist/cli.js <command>
 Requires Node.js 22 or later. No runtime dependencies.
 
 ```sh
-maintainer-kit pr-review facebook/react 32700
+maintainer-kit pr-review facebook/react 38547
 maintainer-kit triage mq050831/maintainer-kit
 maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0
 maintainer-kit audit
 ```
 
 Read-only by default. Only `triage --apply` writes anything to GitHub,
-and it needs a token (`GITHUB_TOKEN` or `--token`).
+and it needs a token (`GITHUB_TOKEN` / `GH_TOKEN` env, or `--token`).
 
 See the [README](../README.md) for the project overview and
 [CONTRIBUTING](../CONTRIBUTING.md) if you want to change the code.
