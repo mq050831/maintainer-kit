@@ -59,10 +59,16 @@ export const DEFAULT_CONFIG: Required<MaintainerKitConfig> = {
  */
 export function loadConfig(startDir: string = process.cwd()): MaintainerKitConfig {
   const file = findConfigFile(startDir);
-  if (!file) return { ...DEFAULT_CONFIG };
+  if (!file) return mergeConfig({});
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new Error(`Cannot read config ${file}: ${(err as Error).message}`);
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    parsed = JSON.parse(raw) as unknown;
   } catch (err) {
     throw new Error(`Invalid JSON in ${file}: ${(err as Error).message}`);
   }
@@ -84,12 +90,67 @@ export function findConfigFile(startDir: string): string | null {
   }
 }
 
-/** Merge a partial (user-supplied) config over the defaults. */
+function assertStringArray(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
+    throw new Error(`Invalid config: "${field}" must be an array of strings.`);
+  }
+  return [...value];
+}
+
+function assertNonNegativeNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid config: "${field}" must be a non-negative number.`);
+  }
+  return value;
+}
+
+function assertTriageLabels(value: unknown): Record<string, string[]> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid config: "triageLabels" must be an object mapping labels to arrays of keywords.');
+  }
+  const out: Record<string, string[]> = {};
+  for (const [label, keywords] of Object.entries(value as Record<string, unknown>)) {
+    out[label] = assertStringArray(keywords, `triageLabels.${label}`);
+  }
+  return out;
+}
+
+/**
+ * Merge a partial (user-supplied) config over the defaults.
+ * Arrays are replaced wholesale; triageLabels is shallow-merged key by
+ * key. Values of the wrong type throw a clear error instead of silently
+ * misbehaving downstream (e.g. a string `riskPaths` would otherwise be
+ * spread into single characters). `null` counts as absent, like an
+ * omitted key. Every array in the result is a fresh copy, so mutating
+ * a returned config can never corrupt DEFAULT_CONFIG.
+ */
 export function mergeConfig(partial: Partial<MaintainerKitConfig>): MaintainerKitConfig {
-  return {
-    ...DEFAULT_CONFIG,
-    ...partial,
-    // Shallow-merge the nested object so user keys add to, not replace, defaults.
-    triageLabels: { ...DEFAULT_CONFIG.triageLabels, ...(partial.triageLabels ?? {}) },
+  const result: MaintainerKitConfig = {
+    riskPaths: [...DEFAULT_CONFIG.riskPaths],
+    triageLabels: { ...DEFAULT_CONFIG.triageLabels },
+    staleDaysIssue: DEFAULT_CONFIG.staleDaysIssue,
+    staleDaysPR: DEFAULT_CONFIG.staleDaysPR,
+    staleExemptLabels: [...DEFAULT_CONFIG.staleExemptLabels],
+    generatedFilePatterns: [...DEFAULT_CONFIG.generatedFilePatterns],
+    testDirs: [...DEFAULT_CONFIG.testDirs],
   };
+  if (partial.riskPaths != null) result.riskPaths = assertStringArray(partial.riskPaths, 'riskPaths');
+  if (partial.staleExemptLabels != null) {
+    result.staleExemptLabels = assertStringArray(partial.staleExemptLabels, 'staleExemptLabels');
+  }
+  if (partial.generatedFilePatterns != null) {
+    result.generatedFilePatterns = assertStringArray(partial.generatedFilePatterns, 'generatedFilePatterns');
+  }
+  if (partial.testDirs != null) result.testDirs = assertStringArray(partial.testDirs, 'testDirs');
+  if (partial.staleDaysIssue != null) {
+    result.staleDaysIssue = assertNonNegativeNumber(partial.staleDaysIssue, 'staleDaysIssue');
+  }
+  if (partial.staleDaysPR != null) {
+    result.staleDaysPR = assertNonNegativeNumber(partial.staleDaysPR, 'staleDaysPR');
+  }
+  if (partial.triageLabels != null) {
+    // Shallow-merge the nested object so user keys add to, not replace, defaults.
+    result.triageLabels = { ...DEFAULT_CONFIG.triageLabels, ...assertTriageLabels(partial.triageLabels) };
+  }
+  return result;
 }

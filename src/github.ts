@@ -42,6 +42,8 @@ export interface GhIssue {
   labels: { name: string }[];
   created_at: string;
   updated_at: string;
+  /** Number of comments on the issue (from the list endpoint). */
+  comments: number;
   pull_request?: unknown;
 }
 
@@ -54,9 +56,10 @@ const BASE = 'https://api.github.com';
 const PAGE_SIZE = 100;
 const DEFAULT_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-/** Token precedence: explicit flag, then GITHUB_TOKEN, then GH_TOKEN. */
+/** Token precedence: explicit flag, then GITHUB_TOKEN, then GH_TOKEN.
+ *  An empty flag/env value falls through to the next source. */
 export function resolveToken(flagToken?: string): string | undefined {
-  return flagToken ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+  return flagToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined;
 }
 
 function cacheTtlMs(): number {
@@ -132,12 +135,20 @@ export class GitHub {
     return headers;
   }
 
-  /** Throw a rate-limit error for 403/429, or a generic API error otherwise. */
+  /**
+   * Throw a rate-limit error for a real rate-limit response, or a generic
+   * API error otherwise. GitHub sends x-ratelimit-* headers on *every*
+   * response, so a 403 alone (or with a non-zero remaining count) is not
+   * a rate limit — e.g. insufficient token scope is also a 403. Only a
+   * 429, a 403 with no requests remaining, or a 403/429 with a
+   * retry-after counts as rate-limited.
+   */
   private async throwForError(res: Response, path: string): Promise<never> {
-    if ((res.status === 403 || res.status === 429)
-      && (res.headers.get('x-ratelimit-remaining') !== null
-        || res.headers.get('x-ratelimit-reset') !== null
-        || res.headers.get('retry-after') !== null)) {
+    const remaining = res.headers.get('x-ratelimit-remaining');
+    const retryAfter = res.headers.get('retry-after');
+    const rateLimited = res.status === 429
+      || (res.status === 403 && (remaining === '0' || retryAfter !== null));
+    if (rateLimited) {
       // Rate limit: never retry silently — surface the reset time instead.
       throw rateLimitError(res, path);
     }
@@ -145,16 +156,30 @@ export class GitHub {
     throw new Error(`GitHub API ${res.status} for ${path}: ${text.slice(0, 200)}`);
   }
 
+  /**
+   * Cache key for a path. Includes a hash of the token (or 'anon') so a
+   * response fetched with one token is never served to a run using a
+   * different token (or none) — e.g. private-repo data leaking into an
+   * unauthenticated run that shares the cache directory. Only the hash
+   * is used, never the token itself.
+   */
+  private cacheKey(path: string): string {
+    const tokenHash = this.token
+      ? createHash('sha256').update(this.token).digest('hex').slice(0, 16)
+      : 'anon';
+    return `${tokenHash}:${path}`;
+  }
+
   async get<T>(path: string): Promise<T> {
     const cacheDir = process.env.MAINTAINER_KIT_CACHE_DIR;
     if (cacheDir) {
-      const cached = await readCache<T>(cacheDir, path);
+      const cached = await readCache<T>(cacheDir, this.cacheKey(path));
       if (cached !== undefined) return cached;
     }
     const res = await fetch(`${BASE}${path}`, { headers: this.headers() });
     if (!res.ok) await this.throwForError(res, path);
     const data = (await res.json()) as T;
-    if (cacheDir) await writeCache(cacheDir, path, data);
+    if (cacheDir) await writeCache(cacheDir, this.cacheKey(path), data);
     return data;
   }
 
@@ -216,7 +241,7 @@ export class GitHub {
 
   /** Merged PRs, newest first. If sinceTag is given, only PRs merged after the tag's date. */
   async mergedPulls(owner: string, repo: string, sinceTag?: string): Promise<GhPull[]> {
-    let since: string | null = null;
+    let sinceMs: number | null = null;
     if (sinceTag) {
       try {
         const ref = await this.get<{ object: { sha: string } }>(
@@ -225,9 +250,10 @@ export class GitHub {
         const commit = await this.get<{ commit: { committer: { date: string } } }>(
           `/repos/${owner}/${repo}/git/commits/${ref.object.sha}`,
         );
-        since = commit.commit.committer.date;
+        const ms = new Date(commit.commit.committer.date).getTime();
+        sinceMs = Number.isNaN(ms) ? null : ms;
       } catch {
-        since = null; // unknown tag: fall back to all merged PRs
+        sinceMs = null; // unknown tag: fall back to all merged PRs
       }
     }
     // Cap at 500 closed PRs (5 pages).
@@ -235,7 +261,16 @@ export class GitHub {
       `/repos/${owner}/${repo}/pulls?state=closed&sort=updated&direction=desc`,
       5,
     );
-    return batch.filter((pr) => pr.merged_at && (!since || pr.merged_at > since));
+    // Compare as instants, not strings: ISO timestamps with different
+    // precision ("...00Z" vs "...00.000Z") do not order correctly as
+    // strings, and a PR merged at exactly the tag instant must not be
+    // counted as merged after it.
+    return batch.filter((pr) => {
+      if (!pr.merged_at) return false;
+      if (sinceMs === null) return true;
+      const mergedMs = new Date(pr.merged_at).getTime();
+      return !Number.isNaN(mergedMs) && mergedMs > sinceMs;
+    });
   }
 
   /** Recent committers on a file path, excluding one login. Used to suggest reviewers. */

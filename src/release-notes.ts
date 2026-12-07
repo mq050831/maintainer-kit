@@ -29,16 +29,18 @@ export interface GroupPullsOptions {
 }
 
 function entry(pr: GhPull): string {
-  return `- ${pr.title} (#${pr.number}) by @${pr.user.login}`;
+  // pr.user is null for deleted/ghost accounts; never throw on it.
+  return `- ${pr.title} (#${pr.number}) by @${pr.user?.login ?? 'ghost'}`;
 }
 
 /** True when a PR is a breaking change: `breaking-change` label, a
- *  conventional-commit `!` marker (feat!/fix!/chore!: …), or a
- *  "BREAKING CHANGE" note in the title or body. */
+ *  conventional-commit `!` marker (feat!/fix!/chore!: …, including a
+ *  scope: feat(api)!: …), or a "BREAKING CHANGE" note in the title
+ *  or body. */
 export function isBreakingChange(pr: GhPull): boolean {
   const labels = pr.labels.map((l) => l.name.toLowerCase());
   if (labels.includes('breaking-change') || labels.includes('breaking change')) return true;
-  if (/^[\w-]+!:/.test(pr.title.trim())) return true;
+  if (/^[\w-]+(\([^)]*\))?!:/.test(pr.title.trim())) return true;
   const text = `${pr.title}\n${pr.body ?? ''}`;
   return /breaking change/i.test(text);
 }
@@ -67,7 +69,7 @@ export function groupPulls(
     else if (labels.includes('documentation') || labels.includes('docs')) notes.docs.push(entry(pr));
     else notes.other.push(entry(pr));
     if (isBreakingChange(pr)) notes.breaking.push(entry(pr));
-    const login = pr.user.login;
+    const login = pr.user?.login ?? 'ghost';
     if (!seenAuthors.has(login)) {
       seenAuthors.add(login);
       notes.contributors.push(login);

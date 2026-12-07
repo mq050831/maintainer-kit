@@ -23,8 +23,28 @@ interface Rule {
   test: (text: string) => boolean;
 }
 
-const has = (...words: string[]) => (text: string) =>
-  words.some((w) => text.includes(w));
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * A keyword as a regex: it must start at a word boundary, so short
+ * keywords cannot match inside a longer word — "bug" in "debug",
+ * "rce" in "force"/"source", "oom" in "room", "error" in "terror"
+ * all used to misclassify issues. The end is intentionally unbounded
+ * so plurals and suffixed forms still match ("bugs", "crashes",
+ * "exploited"). Keywords starting with a non-word character skip the
+ * boundary (there is no word boundary before one).
+ */
+function keywordRe(keyword: string): RegExp {
+  const prefix = /^\w/.test(keyword) ? '\\b' : '';
+  return new RegExp(`${prefix}${escapeRegExp(keyword)}`);
+}
+
+const has = (...words: string[]) => {
+  const res = words.map(keywordRe);
+  return (text: string) => res.some((re) => re.test(text));
+};
 
 const RULES: Rule[] = [
   {
@@ -82,7 +102,9 @@ function customLabelsFor(text: string, triageLabels?: Record<string, string[]>):
   if (!triageLabels) return [];
   const matched: string[] = [];
   for (const [label, keywords] of Object.entries(triageLabels)) {
-    if (keywords.some((kw) => kw && text.includes(kw.toLowerCase()))) {
+    // Same word-boundary matching as the built-in rules: a custom
+    // keyword "parse" must not match "sparse".
+    if (keywords.some((kw) => kw && keywordRe(kw.toLowerCase()).test(text))) {
       matched.push(label);
     }
   }

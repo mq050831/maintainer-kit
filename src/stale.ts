@@ -1,9 +1,6 @@
 // Stale issue / PR detection. Pure functions, no network.
-// The stale command (wired by the coordinator in cli.ts) feeds this with
-// GitHub.openIssues results plus a PR listing. NOTE: github.ts currently has
-// NO openPulls method — the coordinator (or the github.ts owner) must add
-// one (e.g. GET /repos/{owner}/{repo}/pulls?state=open) for the PR half of
-// the report; openIssues already exists and is sufficient for issues.
+// The stale command (wired in cli.ts) feeds this with GitHub.openIssues
+// results plus GitHub.openPulls results (both capped at 1000 items).
 
 export interface StaleCandidate {
   number: number;

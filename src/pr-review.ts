@@ -59,9 +59,23 @@ export interface PrReview {
 }
 
 const LOCKFILES = /(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Gemfile\.lock|Cargo\.lock|go\.sum)$/;
-const MIGRATION = /(migration|migrate|schema|\.sql$)/i;
+/**
+ * Database migration signals: files under a migrations/ or db/migrate/
+ * directory, any .sql file, or a file named migrate... / migration...
+ * Deliberately NOT a bare "schema" substring: a validation/API schema
+ * file such as src/schema.ts is not a database migration (previously
+ * flagged high-risk) — real DB schema changes live in migrations/ or
+ * are .sql files.
+ */
+const MIGRATION = /(^|\/)(migrations?|db\/migrate)\/|\.sql$|(^|\/)migrat(?:e|ion)[^/]*$/i;
 const WORKFLOW = /^\.github\/workflows\//;
-const TEST_FILE = /(\.test\.|\.spec\.|__tests__\/|test\/|tests\/)/i;
+/**
+ * Test files: `.test.`/`.spec.` in the name, or a file under a whole
+ * path segment named test/tests/__tests__. The segment requirement
+ * matters: a substring match would misclassify src/contest/,
+ * src/latest/ or src/protest/ as test directories.
+ */
+const TEST_FILE = /(\.test\.|\.spec\.|(^|\/)(__tests__|test|tests)\/)/i;
 const DOCS_ONLY = /(\.md$|^docs\/)/i;
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|rb|java|php|cs|cpp|c|h|swift|kt)$/i;
 const API_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/i;
@@ -140,7 +154,13 @@ export function parsePackageJsonPatch(patch: string): PackageJsonDiff {
   let nonDepChanged = false;
   let section: string | null = null;
   for (const raw of patch.split('\n')) {
-    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('@@')) continue;
+    if (raw.startsWith('+++') || raw.startsWith('---')) continue;
+    // A new hunk may start in a different section than the previous one
+    // ended in (a hunk need not include the closing brace), so the
+    // section must be re-established from this hunk's own context lines.
+    if (raw.startsWith('@@')) { section = null; continue; }
+    // "\ No newline at end of file" is diff metadata, not a change.
+    if (raw.startsWith('\\')) continue;
     const sign = raw[0];
     // Context lines (leading space) do not change dependencies, but they
     // do open/close sections — e.g. an unchanged `"dependencies": {` line.
@@ -167,7 +187,10 @@ export function parsePackageJsonPatch(patch: string): PackageJsonDiff {
   for (const [name, to] of added) {
     if (removed.has(name)) {
       const from = removed.get(name) as string;
-      deps.push({ name, type: 'bumped', from, to, bump: classifyBump(from, to) });
+      const bump = classifyBump(from, to);
+      // Only include `bump` when it parsed: an `undefined` value would
+      // survive in the object but vanish from JSON output.
+      deps.push({ name, type: 'bumped', from, to, ...(bump ? { bump } : {}) });
     } else {
       deps.push({ name, type: 'added', to });
     }
@@ -179,8 +202,8 @@ export function parsePackageJsonPatch(patch: string): PackageJsonDiff {
   return { deps, nonDepChanged };
 }
 
-const EXPORT_NAMED = /^export\s+(?:default\s+)?(?:async\s+function|function|class|interface|type|enum|const|let|var|abstract\s+class)\s+([A-Za-z_$][\w$]*)/;
-const EXPORT_BRACED = /^export\s*\{([^}]*)\}/;
+const EXPORT_NAMED = /^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+function|function|class|interface|type|enum|const|let|var|abstract\s+class)\s+([A-Za-z_$][\w$]*)/;
+const EXPORT_BRACED = /^export\s+(?:type\s+)?\{([^}]*)\}/;
 const EXPORT_STAR = /^export\s*\*\s*from\s*['"]([^'"]+)['"]/;
 const EXPORT_DEFAULT = /^export\s+default\b/;
 
@@ -223,7 +246,9 @@ export function summarizePull(
 ): PrReview {
   const cfg = mergeConfig(config ?? {});
   const generatedPatterns = cfg.generatedFilePatterns ?? DEFAULT_CONFIG.generatedFilePatterns;
-  const riskPaths = [...DEFAULT_CONFIG.riskPaths, ...(config?.riskPaths ?? [])];
+  // riskPaths are replaced wholesale by user config (see docs/configuration.md):
+  // cfg already holds the merged list, so do NOT re-add the defaults here.
+  const riskPaths = cfg.riskPaths ?? DEFAULT_CONFIG.riskPaths;
   const testDirs = cfg.testDirs ?? DEFAULT_CONFIG.testDirs;
 
   const risks: RiskArea[] = [];
@@ -236,22 +261,31 @@ export function summarizePull(
   // Risk scoring ignores generated files (lockfiles, bundles, dist/, snapshots).
   const scored = files.filter((f) => !generatedSet.has(f.filename));
   const names = scored.map((f) => f.filename);
-  const total = pr.additions + pr.deletions;
+  // Size the diff from scored files only: a huge lockfile-only change
+  // must not trip the large-diff flag (generated files are excluded
+  // from risk scoring). PR-level totals still appear in the output.
+  const scoredAdditions = scored.reduce((n, f) => n + f.additions, 0);
+  const scoredDeletions = scored.reduce((n, f) => n + f.deletions, 0);
+  const total = scoredAdditions + scoredDeletions;
 
   if (scored.length > 20 || total > 1000) {
     risks.push({
       area: 'large-diff',
       level: total > 3000 || scored.length > 50 ? 'high' : 'medium',
-      detail: `${scored.length} files, +${pr.additions}/-${pr.deletions} lines — consider splitting the change.`,
+      detail: `${scored.length} files, +${scoredAdditions}/-${scoredDeletions} lines — consider splitting the change.`,
     });
   }
   if (files.some((f) => LOCKFILES.test(f.filename))) {
     risks.push({ area: 'dependencies', level: 'medium', detail: 'Lockfile changed — check the dependency diff and audit output.' });
   }
-  const securityRe = new RegExp(`(${riskPaths.map(escapeRegExp).join('|')})`, 'i');
-  const sensitive = names.filter((n) => securityRe.test(n));
-  if (sensitive.length > 0) {
-    risks.push({ area: 'security-sensitive', level: 'high', detail: `Touches auth/security surface: ${sensitive.slice(0, 3).join(', ')}` });
+  // An empty riskPaths list means "nothing is sensitive" — without this
+  // guard the joined pattern is `()` and matches every filename.
+  if (riskPaths.length > 0) {
+    const securityRe = new RegExp(`(${riskPaths.map(escapeRegExp).join('|')})`, 'i');
+    const sensitive = names.filter((n) => securityRe.test(n));
+    if (sensitive.length > 0) {
+      risks.push({ area: 'security-sensitive', level: 'high', detail: `Touches auth/security surface: ${sensitive.slice(0, 3).join(', ')}` });
+    }
   }
   if (names.some((n) => MIGRATION.test(n))) {
     risks.push({ area: 'data-migration', level: 'high', detail: 'Schema/migration change — needs a rollback plan and a backup note.' });
@@ -345,7 +379,7 @@ export function summarizePull(
   const verdict: 'approve' | 'needs-work' = verdictReasons.length > 0 ? 'needs-work' : 'approve';
 
   const summary = [
-    `PR #${pr.number} "${pr.title}" by @${pr.user.login}: ${files.length} files, +${pr.additions}/-${pr.deletions}.`,
+    `PR #${pr.number} "${pr.title}" by @${pr.user?.login ?? 'ghost'}: ${files.length} files, +${pr.additions}/-${pr.deletions}.`,
     `Overall risk: ${risk}.`,
     risks.length > 0 ? `Watch: ${risks.map((r) => r.area).join(', ')}.` : 'No risk areas flagged.',
     breakingChanges.length > 0 ? `${breakingChanges.length} breaking change(s) detected.` : '',
@@ -359,7 +393,7 @@ export function summarizePull(
   return {
     number: pr.number,
     title: pr.title,
-    author: pr.user.login,
+    author: pr.user?.login ?? 'ghost',
     files: files.length,
     additions: pr.additions,
     deletions: pr.deletions,

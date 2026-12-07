@@ -1,6 +1,6 @@
 // Contributor summary from commit history. Pure functions, no network.
-// Consumes GitHub commit objects (gh.listCommits — another agent adds that
-// method to github.ts; the shape matches the existing GhCommit interface).
+// Consumes GitHub commit objects from GitHub.listCommits (shape matches
+// the GhCommit interface).
 
 export interface CommitInput {
   author: { login: string } | null;
@@ -28,24 +28,31 @@ export function summarizeContributors(
   commits: CommitInput[],
   since?: string,
 ): ContributorSummary[] {
-  const sinceMs = since ? new Date(since).getTime() : null;
-  const byLogin = new Map<string, { count: number; first: string; last: string }>();
+  let sinceMs: number | null = null;
+  if (since) {
+    sinceMs = new Date(since).getTime();
+    if (Number.isNaN(sinceMs)) throw new Error(`Invalid since date: ${since}`);
+  }
+  const byLogin = new Map<string, { count: number; first: string; last: string; firstMs: number; lastMs: number }>();
 
   for (const c of commits) {
     const login = c.author?.login ?? c.commit?.author?.name ?? null;
     const date = c.commit?.author?.date ?? null;
     if (!login || !date) continue;
-    if (sinceMs !== null) {
-      const ms = new Date(date).getTime();
-      if (Number.isNaN(ms) || ms < sinceMs) continue;
-    }
+    // Parse once: an unparseable commit date is skipped (it cannot be
+    // filtered or ordered), and first/last are compared as instants —
+    // ISO strings of different precision ("...00Z" vs "...00.000Z")
+    // do not order correctly as strings.
+    const ms = new Date(date).getTime();
+    if (Number.isNaN(ms)) continue;
+    if (sinceMs !== null && ms < sinceMs) continue;
     const entry = byLogin.get(login);
     if (!entry) {
-      byLogin.set(login, { count: 1, first: date, last: date });
+      byLogin.set(login, { count: 1, first: date, last: date, firstMs: ms, lastMs: ms });
     } else {
       entry.count += 1;
-      if (date < entry.first) entry.first = date;
-      if (date > entry.last) entry.last = date;
+      if (ms < entry.firstMs) { entry.first = date; entry.firstMs = ms; }
+      if (ms > entry.lastMs) { entry.last = date; entry.lastMs = ms; }
     }
   }
 
