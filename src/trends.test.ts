@@ -124,7 +124,7 @@ test('trendsToMarkdown renders three charts, totals, and an empty-repo note', ()
     buckets,
   };
   const md = trendsToMarkdown(report);
-  assert.match(md, /Activity trends — octocat\/hello-world \(last 2 weeks\)/);
+  assert.match(md, /Activity trends: octocat\/hello-world \(last 2 weeks\)/);
   assert.match(md, /Commits per week \(total 1, avg 0\.5\/week\)/);
   assert.match(md, /PRs opened per week \(total 1/);
   assert.match(md, /Issues opened per week \(total 0/);

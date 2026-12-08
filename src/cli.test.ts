@@ -138,7 +138,7 @@ test('an invalid --weeks value fails with a clear message', () => {
   }
   const tooBig = runCli(['trends', 'owner/repo', '--weeks', '53']);
   assert.notEqual(tooBig.status, 0);
-  assert.match(tooBig.stderr, /Invalid value for --weeks: "53" — expected 1–52/);
+  assert.match(tooBig.stderr, /Invalid value for --weeks: "53". Expected 1-52/);
 });
 
 test('invalid PR number fails with a clear message', () => {
@@ -378,7 +378,7 @@ test('--help lists the new doctor, config init, weekly, and release commands', (
 test('doctor exits 0 with a checklist (no token, no config in the temp cwd)', () => {
   const r = runCli(['doctor']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /# Doctor — setup check/);
+  assert.match(r.stdout, /# Doctor: setup check/);
   assert.match(r.stdout, /no token \(public data only, 60 req\/h\)/);
   assert.match(r.stdout, /no config file, using defaults/);
   assert.match(r.stdout, /Node v\d+\.\d+\.\d+/);

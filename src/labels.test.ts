@@ -53,7 +53,7 @@ test('a color difference becomes an update', () => {
     ],
   );
   assert.equal(changes[0].color, 'd73a4a');
-  assert.match(changes[0].reason, /color 000000 → d73a4a/);
+  assert.match(changes[0].reason, /color 000000 to d73a4a/);
 });
 
 test('color comparison is case-insensitive', () => {
@@ -157,8 +157,8 @@ test('markdown shows a table, counts, and a dry-run note by default', () => {
   assert.match(md, /Already in sync: 1/);
   assert.match(md, /\| Action \| Label \| Color \| Description \| Reason \|/);
   assert.match(md, /\| create \| `enhancement` \| `#a2eeef` \|/);
-  assert.match(md, /\| noop \| `bug` \| — \| — \| Already in sync\. \|/);
-  assert.match(md, /Dry run — no labels were changed/);
+  assert.match(md, /\| noop \| `bug` \| - \| - \| Already in sync\. \|/);
+  assert.match(md, /Dry run\. No labels were changed/);
   assert.match(md, /--apply/);
 });
 
@@ -173,6 +173,6 @@ test('markdown without dry-run omits the dry-run note', () => {
 
 test('markdown for an empty plan says nothing to sync', () => {
   const md = labelSyncToMarkdown([]);
-  assert.match(md, /No labels configured — nothing to sync\./);
+  assert.match(md, /No labels configured\. Nothing to sync\./);
   assert.match(md, /To create: 0/);
 });

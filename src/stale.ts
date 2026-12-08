@@ -59,7 +59,7 @@ function section(title: string, items: StaleItem[], days: number): string[] {
   }
   lines.push(`Stale after ${days} days without an update:`, ``);
   for (const item of items) {
-    lines.push(`- #${item.number} — ${item.title} (${item.daysStale}d stale)`);
+    lines.push(`- #${item.number}: ${item.title} (${item.daysStale}d stale)`);
   }
   lines.push(``);
   return lines;

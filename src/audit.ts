@@ -63,7 +63,7 @@ const NON_PERMISSIVE = /^(GPL|AGPL|LGPL|SSPL|CC-BY-NC|BUSL|OSL|EPL)/i;
 function fixSuggestionFor(fix: { name: string; version: string; isSemVerMajor: boolean }): string {
   const bump = `update ${fix.name} to >=${fix.version}`;
   return fix.isSemVerMajor
-    ? `${bump} (major version bump — check for breaking changes first)`
+    ? `${bump} (major version bump. Check for breaking changes first)`
     : bump;
 }
 
@@ -263,7 +263,7 @@ async function runJson(cmd: string, args: string[], cwd: string): Promise<{ json
     // npm itself missing is not "no vulnerabilities": fail loudly instead
     // of reporting a false clean audit.
     if (e.code === 'ENOENT') {
-      throw new Error('audit: `npm` was not found on PATH — install Node.js (https://nodejs.org) to run the dependency audit.');
+      throw new Error('audit: `npm` was not found on PATH. Install Node.js (https://nodejs.org) to run the dependency audit.');
     }
     if (e.stdout?.trim()) return parse(e.stdout);
     return { json: null, produced: false };
@@ -288,22 +288,22 @@ export async function auditDirectory(dir: string): Promise<{
   try {
     stat = statSync(resolved);
   } catch {
-    throw new Error(`audit: directory not found: ${dir} (resolved to ${resolved}) — pass an existing directory with --dir <path>, e.g. --dir .`);
+    throw new Error(`audit: directory not found: ${dir} (resolved to ${resolved}). Pass an existing directory with --dir <path>, e.g. --dir .`);
   }
   if (!stat.isDirectory()) {
-    throw new Error(`audit: not a directory: ${dir} — --dir must point to a directory, not a file.`);
+    throw new Error(`audit: not a directory: ${dir}. --dir must point to a directory, not a file.`);
   }
   if (!existsSync(join(resolved, 'package.json'))) {
-    throw new Error(`audit: no package.json in ${resolved} — --dir must point to a Node project directory (npm audit needs a package.json).`);
+    throw new Error(`audit: no package.json in ${resolved}. --dir must point to a Node project directory (npm audit needs a package.json).`);
   }
   const auditRun = await runJson('npm', ['audit', '--json'], resolved);
   const outdatedRun = await runJson('npm', ['outdated', '--json'], resolved);
   const warnings: string[] = [];
   if (!auditRun.produced) {
-    warnings.push('npm audit produced no result (registry unreachable?) — vulnerability counts are incomplete, not necessarily zero.');
+    warnings.push('npm audit produced no result (registry unreachable?). Vulnerability counts are incomplete, not necessarily zero.');
   }
   if (!outdatedRun.produced) {
-    warnings.push('npm outdated produced no result (registry unreachable?) — outdated counts are incomplete.');
+    warnings.push('npm outdated produced no result (registry unreachable?). Outdated counts are incomplete.');
   }
   return { audit: parseAudit(auditRun.json), outdated: parseOutdated(outdatedRun.json), licenses: scanLicenses(resolved), warnings };
 }
@@ -319,29 +319,29 @@ export function auditToMarkdown(
   // audits without info-severity advisories is byte-identical.
   const vulnLine = `- Vulnerabilities: ${audit.total} total (critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''})`;
   const lines = [
-    `## Dependency audit — ${dir}`,
+    `## Dependency audit: ${dir}`,
     ``,
     vulnLine,
     `- Outdated packages: ${outdated.count} (${outdated.major.length} major, ${outdated.minor.length} minor)`,
     ``,
   ];
   if (warnings.length > 0) {
-    for (const w of warnings) lines.push(`> ⚠️ ${w}`, ``);
+    for (const w of warnings) lines.push(`> ${w}`, ``);
   }
   if (audit.details.length > 0) {
     lines.push(`### Vulnerabilities`);
     for (const v of audit.details) {
-      lines.push(`- [${v.severity}] **${v.name}** — ${v.title}`);
+      lines.push(`- [${v.severity}] **${v.name}**: ${v.title}`);
       if (v.url) lines.push(`  - Advisory: ${v.url}`);
       if (v.range) lines.push(`  - Affected: ${v.range}`);
       if (v.fixSuggestion) lines.push(`  - Fix: ${v.fixSuggestion}`);
-      else if (v.fixAvailable === false) lines.push(`  - Fix: no fix available — review the advisory`);
+      else if (v.fixAvailable === false) lines.push(`  - Fix: no fix available. Review the advisory`);
     }
     lines.push(``);
   }
   if (outdated.major.length > 0) {
     lines.push(`### Major updates available`);
-    for (const d of outdated.major) lines.push(`- **${d.name}**: ${d.current} → ${d.latest} (wanted ${d.wanted})`);
+    for (const d of outdated.major) lines.push(`- **${d.name}**: ${d.current} to ${d.latest} (wanted ${d.wanted})`);
     lines.push(``);
   }
   if (licenses) {
@@ -355,7 +355,7 @@ export function auditToMarkdown(
       if (licenses.nonPermissive.length > 0) {
         lines.push(
           ``,
-          `⚠ Non-permissive licenses detected: ${licenses.nonPermissive.map((n) => `**${n}**`).join(', ')} — check compatibility before distributing.`,
+          `Non-permissive licenses detected: ${licenses.nonPermissive.map((n) => `**${n}**`).join(', ')}. Check compatibility before distributing.`,
         );
       }
       lines.push(``);

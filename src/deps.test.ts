@@ -272,7 +272,7 @@ test('depsToMarkdown renders the outdated table and the clean line', async () =>
       }),
     });
     const md = depsToMarkdown(report);
-    assert.match(md, /## Dependency freshness — /);
+    assert.match(md, /## Dependency freshness: /);
     assert.match(md, /Freshness score: 60\/100/);
     assert.match(md, /\| \*\*alpha\*\* \| 1\.0\.0 \| 1\.0\.0 \| 2\.0\.0 \| major \|/);
     assert.doesNotMatch(md, /All direct dependencies are up to date/);

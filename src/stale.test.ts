@@ -63,8 +63,8 @@ test('staleToMarkdown renders issues and PRs with thresholds', () => {
   });
   assert.match(md, /Stale issues: 1 \(threshold: 30 days\)/);
   assert.match(md, /Stale PRs: 1 \(threshold: 14 days\)/);
-  assert.match(md, /#2 — Old bug \(90d stale\)/);
-  assert.match(md, /#5 — Stale PR \(45d stale\)/);
+  assert.match(md, /#2: Old bug \(90d stale\)/);
+  assert.match(md, /#5: Stale PR \(45d stale\)/);
 });
 
 test('staleToMarkdown handles empty sections', () => {

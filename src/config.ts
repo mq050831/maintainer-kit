@@ -56,7 +56,7 @@ export const DEFAULT_CONFIG: Required<MaintainerKitConfig> = {
     performance: { color: 'fbca04', description: 'Performance problem or optimisation' },
     'triage-needed': { color: 'f9d0c4', description: 'Needs triage by a maintainer' },
     'good-first-issue': { color: '7057ff', description: 'Good for newcomers' },
-    'priority:P0': { color: 'b60205', description: 'Highest priority — drop everything' },
+    'priority:P0': { color: 'b60205', description: 'Highest priority: drop everything' },
     'priority:P1': { color: 'd93f0b', description: 'High priority' },
     'priority:P2': { color: '0e8a16', description: 'Normal priority' },
     'priority:P3': { color: '006b75', description: 'Low priority' },

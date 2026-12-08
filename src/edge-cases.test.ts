@@ -297,7 +297,7 @@ describe('notesToChangelog formatting', () => {
     const changelog = notesToChangelog(notes, '2026-12-08');
     assert.ok(changelog.includes('### Contributors'));
     assert.ok(changelog.includes('- @alice'));
-    assert.ok(changelog.includes('- @bob — first contribution 🎉'));
+    assert.ok(changelog.includes('- @bob (first contribution)'));
   });
 
   test('Markdown notes omit the Breaking section when there are none', () => {

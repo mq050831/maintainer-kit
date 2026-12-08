@@ -91,7 +91,7 @@ export function rankReviewQueue(items: ReviewQueueInput[], now: Date = new Date(
       reasons.push('no reviews yet (+15)');
     } else if (decisive?.state === 'APPROVED') {
       score -= 20;
-      reasons.push('approved — ready to merge (−20)');
+      reasons.push('approved: ready to merge (-20)');
     } else if (decisive?.state === 'CHANGES_REQUESTED') {
       score += 5;
       reasons.push('changes requested (+5)');
@@ -124,7 +124,7 @@ export function reviewQueueToMarkdown(list: RankedPR[]): string {
     lines.push('|---:|---|---|---:|---|');
     for (const pr of list) {
       lines.push(
-        `| ${pr.number} | #${pr.number} — ${pr.title} | @${pr.author} | ${pr.score} | ${pr.reasons.join('; ') || '—'} |`,
+        `| ${pr.number} | #${pr.number}: ${pr.title} | @${pr.author} | ${pr.score} | ${pr.reasons.join('; ') || '-'} |`,
       );
     }
     lines.push(``);

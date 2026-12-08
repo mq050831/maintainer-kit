@@ -55,7 +55,7 @@ export function prependChangelog(
     return {
       content: existing,
       changed: false,
-      reason: `Version ${version} already present in CHANGELOG — refusing to duplicate.`,
+      reason: `Version ${version} already present in CHANGELOG. Refusing to duplicate.`,
     };
   }
 

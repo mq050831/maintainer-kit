@@ -70,7 +70,7 @@ import { randomMotivation, tipForDay } from './motivate.js';
 import { auditDeps, depsToMarkdown } from './deps.js';
 import { analyzeInsights, insightsToMarkdown } from './insights.js';
 
-const USAGE = `maintainer-kit — maintainer automation for open-source projects
+const USAGE = `maintainer-kit: maintainer automation for open-source projects
 
 Usage:
   maintainer-kit --help
@@ -167,7 +167,7 @@ function flagDays(args: string[], i: number, flag: string): number {
   const raw = flagValue(args, i, flag);
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 0) {
-    throw new Error(`Invalid value for ${flag}: "${raw}" — expected a non-negative integer (number of days).`);
+    throw new Error(`Invalid value for ${flag}: "${raw}". Expected a non-negative integer (number of days).`);
   }
   return n;
 }
@@ -177,7 +177,7 @@ function flagPositiveInt(args: string[], i: number, flag: string): number {
   const raw = flagValue(args, i, flag);
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`Invalid value for ${flag}: "${raw}" — expected a positive integer.`);
+    throw new Error(`Invalid value for ${flag}: "${raw}". Expected a positive integer.`);
   }
   return n;
 }
@@ -233,10 +233,10 @@ function hintFor(message: string): string | undefined {
     return 'Check the owner/repo slug (owner/repo or a https://github.com/owner/repo URL). If the repo is private, set a token with access via --token or GITHUB_TOKEN.';
   }
   if (/GitHub API 401/.test(message)) {
-    return 'The GitHub token was rejected. Check --token / GITHUB_TOKEN / GH_TOKEN — it may be expired, revoked, or mistyped.';
+    return 'The GitHub token was rejected. Check --token / GITHUB_TOKEN / GH_TOKEN. It may be expired, revoked, or mistyped.';
   }
   if (/GitHub API 422/.test(message)) {
-    return 'GitHub rejected the request as invalid — check the arguments (repo slug, PR number, date format).';
+    return 'GitHub rejected the request as invalid. Check the arguments (repo slug, PR number, date format).';
   }
   if (/requires a GitHub token|needs a GitHub token/.test(message)) {
     return 'Pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). The token needs write access to the repo for comments, labels, and closing issues.';
@@ -248,7 +248,7 @@ function hintFor(message: string): string | undefined {
     return 'Run maintainer-kit --help for the full list of commands and flags.';
   }
   if (/fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN/i.test(message)) {
-    return 'Could not reach api.github.com — check your network connection and try again.';
+    return 'Could not reach api.github.com. Check your network connection and try again.';
   }
   if (/Invalid JSON in|Invalid config in/.test(message)) {
     return 'Fix or remove the .maintainerkit.json file named above, or run from a directory without one.';
@@ -265,11 +265,11 @@ function tokenFor(flags: Flags): string | undefined {
 }
 
 async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 2) throw new Error('pr-review needs <owner/repo> and <pr-number> — usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]');
-  if (rest.length > 2) throw new Error(`pr-review takes exactly <owner/repo> and <pr-number> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]`);
+  if (rest.length < 2) throw new Error('pr-review needs <owner/repo> and <pr-number>. Usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]');
+  if (rest.length > 2) throw new Error(`pr-review takes exactly <owner/repo> and <pr-number>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit pr-review <owner/repo> <pr-number> [--comment] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const n = Number(rest[1]);
-  if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${rest[1]} — expected a positive integer, e.g. pr-review octocat/hello-world 42`);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${rest[1]}. Expected a positive integer, e.g. pr-review octocat/hello-world 42`);
   if (flags.comment && !tokenFor(flags)) {
     throw new Error('pr-review --comment requires a GitHub token: pass --token <token> or set GITHUB_TOKEN (commenting is a write).');
   }
@@ -303,8 +303,8 @@ export function resolveWriteMode(apply: boolean, dryRun: boolean): boolean {
 }
 
 async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('triage needs <owner/repo> — usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]');
-  if (rest.length > 1) throw new Error(`triage takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]`);
+  if (rest.length < 1) throw new Error('triage needs <owner/repo>. Usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]');
+  if (rest.length > 1) throw new Error(`triage takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   // --dry-run wins over --apply: a dry run never writes, even if --apply
@@ -353,9 +353,9 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
       const dupAction = r.closedAsDuplicate
         ? `\nClosed as a duplicate of #${r.closedAsDuplicate.of} (score ${r.closedAsDuplicate.score}).`
         : (r.duplicates.some((d) => d.score >= 0.8 && d.number < r.number) && flags.closeDuplicates && !willWrite
-          ? `\nWould close as a duplicate of #${r.duplicates.find((d) => d.score >= 0.8 && d.number < r.number)?.number} (dry run — add --apply to close).`
+          ? `\nWould close as a duplicate of #${r.duplicates.find((d) => d.score >= 0.8 && d.number < r.number)?.number} (dry run: add --apply to close).`
           : '');
-      const mode = willWrite ? '\nApplied.' : '\nDry run — nothing changed. Add --apply to set the labels.';
+      const mode = willWrite ? '\nApplied.' : '\nDry run. Nothing changed. Add --apply to set the labels.';
       return base + dup + dupAction + mode;
     }).join('\n\n');
   // JSON mirrors the Markdown, including the duplicates, the changes, and
@@ -398,12 +398,12 @@ async function previousContributors(
 
 /** Warn on stderr that --since could not be resolved (stdout stays clean JSON). */
 function warnUnknownTag(owner: string, repo: string, since: string): void {
-  console.error(`warning: could not resolve tag "${since}" in ${owner}/${repo} — showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.`);
+  console.error(`warning: could not resolve tag "${since}" in ${owner}/${repo}. Showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.`);
 }
 
 async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('release-notes needs <owner/repo> — usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]');
-  if (rest.length > 1) throw new Error(`release-notes takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]`);
+  if (rest.length < 1) throw new Error('release-notes needs <owner/repo>. Usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]');
+  if (rest.length > 1) throw new Error(`release-notes takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   if (flags.write && !flags.version) {
     throw new Error('release-notes --write needs --version <vX.Y.Z>: the version names the CHANGELOG section to add, e.g. --version v0.2.0 --write CHANGELOG.md.');
@@ -455,7 +455,7 @@ async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdAudit(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length > 0) throw new Error(`audit takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit audit [--dir <path>] [--json]`);
+  if (rest.length > 0) throw new Error(`audit takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit audit [--dir <path>] [--json]`);
   // Resolve for display and for auditDirectory, which validates that the
   // directory exists, is a directory, and holds a package.json.
   const dir = resolve(flags.dir);
@@ -468,7 +468,7 @@ async function cmdAudit(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdDeps(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length > 0) throw new Error(`deps takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit deps [--dir <path>] [--json]`);
+  if (rest.length > 0) throw new Error(`deps takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit deps [--dir <path>] [--json]`);
   // Resolve for display and for auditDeps, which validates that the
   // directory exists, is a directory, and holds a package.json.
   const dir = resolve(flags.dir);
@@ -477,8 +477,8 @@ async function cmdDeps(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdStale(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('stale needs <owner/repo> — usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]');
-  if (rest.length > 1) throw new Error(`stale takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]`);
+  if (rest.length < 1) throw new Error('stale needs <owner/repo>. Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]');
+  if (rest.length > 1) throw new Error(`stale takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   const daysIssue = flags.daysIssue ?? config.staleDaysIssue ?? 30;
@@ -514,11 +514,11 @@ async function cmdStale(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('contributors needs <owner/repo> — usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]');
-  if (rest.length > 1) throw new Error(`contributors takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]`);
+  if (rest.length < 1) throw new Error('contributors needs <owner/repo>. Usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]');
+  if (rest.length > 1) throw new Error(`contributors takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   if (flags.since !== undefined && Number.isNaN(Date.parse(flags.since))) {
-    throw new Error(`Invalid --since date: "${flags.since}" — expected an ISO date, e.g. --since 2026-01-01.`);
+    throw new Error(`Invalid --since date: "${flags.since}". Expected an ISO date, e.g. --since 2026-01-01.`);
   }
   const gh = new GitHub(tokenFor(flags));
   const commits = await gh.listCommits(owner, repo, flags.since);
@@ -535,11 +535,11 @@ async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdInsights(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('insights needs <owner/repo> — usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]');
-  if (rest.length > 1) throw new Error(`insights takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]`);
+  if (rest.length < 1) throw new Error('insights needs <owner/repo>. Usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]');
+  if (rest.length > 1) throw new Error(`insights takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   if (flags.since !== undefined && Number.isNaN(Date.parse(flags.since))) {
-    throw new Error(`Invalid --since date: "${flags.since}" — expected an ISO date, e.g. --since 2026-01-01.`);
+    throw new Error(`Invalid --since date: "${flags.since}". Expected an ISO date, e.g. --since 2026-01-01.`);
   }
   const gh = new GitHub(tokenFor(flags));
   // No `since` on the fetch: first-time vs returning needs each
@@ -551,8 +551,8 @@ async function cmdInsights(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdHealth(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('health needs <owner/repo> — usage: maintainer-kit health <owner/repo> [--json]');
-  if (rest.length > 1) throw new Error(`health takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit health <owner/repo> [--json]`);
+  if (rest.length < 1) throw new Error('health needs <owner/repo>. Usage: maintainer-kit health <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`health takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit health <owner/repo> [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const gh = new GitHub(tokenFor(flags));
   const inputs = await fetchHealthInputs(gh, owner, repo);
@@ -561,8 +561,8 @@ async function cmdHealth(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdFirstIssue(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('first-issue needs <owner/repo> — usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]');
-  if (rest.length > 1) throw new Error(`first-issue takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]`);
+  if (rest.length < 1) throw new Error('first-issue needs <owner/repo>. Usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]');
+  if (rest.length > 1) throw new Error(`first-issue takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const gh = new GitHub(tokenFor(flags));
   const issues = await gh.openIssues(owner, repo);
@@ -583,22 +583,22 @@ async function cmdFirstIssue(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdDoctor(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length > 0) throw new Error(`doctor takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit doctor [--json]`);
+  if (rest.length > 0) throw new Error(`doctor takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit doctor [--json]`);
   const report = await runDoctorChecks({ token: tokenFor(flags) });
   out(flags, doctorToMarkdown(report), report);
 }
 
 async function cmdConfig(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('config needs a subcommand — usage: maintainer-kit config init [--force] [--json]');
-  if (rest[0] !== 'init') throw new Error(`Unknown config subcommand: ${rest[0]} — usage: maintainer-kit config init [--force] [--json]`);
-  if (rest.length > 1) throw new Error(`config init takes no positional arguments — got ${rest.length - 1} (${rest.slice(1).join(' ')}). Usage: maintainer-kit config init [--force] [--json]`);
+  if (rest.length < 1) throw new Error('config needs a subcommand. Usage: maintainer-kit config init [--force] [--json]');
+  if (rest[0] !== 'init') throw new Error(`Unknown config subcommand: ${rest[0]}. Usage: maintainer-kit config init [--force] [--json]`);
+  if (rest.length > 1) throw new Error(`config init takes no positional arguments. Got ${rest.length - 1} (${rest.slice(1).join(' ')}). Usage: maintainer-kit config init [--force] [--json]`);
   const { path } = initConfigFile(process.cwd(), flags.force);
   out(flags, `Created ${path}`, { path, created: true });
 }
 
 async function cmdWeekly(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('weekly needs <owner/repo> — usage: maintainer-kit weekly <owner/repo> [--json]');
-  if (rest.length > 1) throw new Error(`weekly takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit weekly <owner/repo> [--json]`);
+  if (rest.length < 1) throw new Error('weekly needs <owner/repo>. Usage: maintainer-kit weekly <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`weekly takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit weekly <owner/repo> [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   const daysIssue = config.staleDaysIssue ?? 30;
@@ -631,8 +631,8 @@ async function cmdWeekly(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdRelease(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('release needs <owner/repo> — usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]');
-  if (rest.length > 1) throw new Error(`release takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]`);
+  if (rest.length < 1) throw new Error('release needs <owner/repo>. Usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]');
+  if (rest.length > 1) throw new Error(`release takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   if (!flags.version) {
     throw new Error('release needs --version <vX.Y.Z>: the version names the tag and the release title, e.g. release owner/repo --since v0.1.0 --version v0.2.0.');
@@ -702,8 +702,8 @@ function packageVersion(): string {
 }
 
 async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('dashboard needs <owner/repo> — usage: maintainer-kit dashboard <owner/repo> [--out <file>] [--audit] [--json]');
-  if (rest.length > 1) throw new Error(`dashboard takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit dashboard <owner/repo> [--out <file>] [--audit] [--json]`);
+  if (rest.length < 1) throw new Error('dashboard needs <owner/repo>. Usage: maintainer-kit dashboard <owner/repo> [--out <file>] [--audit] [--json]');
+  if (rest.length > 1) throw new Error(`dashboard takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit dashboard <owner/repo> [--out <file>] [--audit] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   const daysIssue = config.staleDaysIssue ?? 30;
@@ -800,8 +800,8 @@ async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdReviewQueue(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('review-queue needs <owner/repo> — usage: maintainer-kit review-queue <owner/repo> [--json]');
-  if (rest.length > 1) throw new Error(`review-queue takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit review-queue <owner/repo> [--json]`);
+  if (rest.length < 1) throw new Error('review-queue needs <owner/repo>. Usage: maintainer-kit review-queue <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`review-queue takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit review-queue <owner/repo> [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const gh = new GitHub(tokenFor(flags));
   // Each PR needs its own reviews + check-status calls, so cap the queue:
@@ -845,8 +845,8 @@ async function cmdReviewQueue(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdMilestone(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('milestone needs <owner/repo> — usage: maintainer-kit milestone <owner/repo> [--milestone <title>] [--json]');
-  if (rest.length > 1) throw new Error(`milestone takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit milestone <owner/repo> [--milestone <title>] [--json]`);
+  if (rest.length < 1) throw new Error('milestone needs <owner/repo>. Usage: maintainer-kit milestone <owner/repo> [--milestone <title>] [--json]');
+  if (rest.length > 1) throw new Error(`milestone takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit milestone <owner/repo> [--milestone <title>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const gh = new GitHub(tokenFor(flags));
   const milestones = await gh.listMilestones(owner, repo);
@@ -871,8 +871,8 @@ async function cmdMilestone(rest: string[], flags: Flags): Promise<void> {
 async function cmdLabels(rest: string[], flags: Flags): Promise<void> {
   // Accept both `labels <owner/repo>` and `labels sync <owner/repo>`.
   const args = rest[0] === 'sync' ? rest.slice(1) : rest;
-  if (args.length < 1) throw new Error('labels needs <owner/repo> — usage: maintainer-kit labels [sync] <owner/repo> [--apply] [--dry-run] [--json]');
-  if (args.length > 1) throw new Error(`labels takes exactly <owner/repo> — got ${args.length} arguments (${args.join(' ')}). Usage: maintainer-kit labels [sync] <owner/repo> [--apply] [--dry-run] [--json]`);
+  if (args.length < 1) throw new Error('labels needs <owner/repo>. Usage: maintainer-kit labels [sync] <owner/repo> [--apply] [--dry-run] [--json]');
+  if (args.length > 1) throw new Error(`labels takes exactly <owner/repo>. Got ${args.length} arguments (${args.join(' ')}). Usage: maintainer-kit labels [sync] <owner/repo> [--apply] [--dry-run] [--json]`);
   const { owner, repo } = parseRepoSlug(args[0]);
   // --dry-run wins over --apply: a dry run never writes, even if --apply
   // was also passed.
@@ -902,7 +902,7 @@ async function cmdLabels(rest: string[], flags: Flags): Promise<void> {
 function sinceFromFlags(flags: Flags): string | undefined {
   if (flags.since !== undefined) {
     if (Number.isNaN(Date.parse(flags.since))) {
-      throw new Error(`Invalid --since date: "${flags.since}" — expected an ISO date, e.g. --since 2026-01-01.`);
+      throw new Error(`Invalid --since date: "${flags.since}". Expected an ISO date, e.g. --since 2026-01-01.`);
     }
     return flags.since;
   }
@@ -913,8 +913,8 @@ function sinceFromFlags(flags: Flags): string | undefined {
 }
 
 async function cmdAchievements(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('achievements needs <owner/repo> — usage: maintainer-kit achievements <owner/repo> [--since <ISO date>] [--json]');
-  if (rest.length > 1) throw new Error(`achievements takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit achievements <owner/repo> [--since <ISO date>] [--json]`);
+  if (rest.length < 1) throw new Error('achievements needs <owner/repo>. Usage: maintainer-kit achievements <owner/repo> [--since <ISO date>] [--json]');
+  if (rest.length > 1) throw new Error(`achievements takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit achievements <owner/repo> [--since <ISO date>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const since = sinceFromFlags(flags);
   const gh = new GitHub(tokenFor(flags));
@@ -930,8 +930,8 @@ async function cmdAchievements(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdLeaderboard(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('leaderboard needs <owner/repo> — usage: maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]');
-  if (rest.length > 1) throw new Error(`leaderboard takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]`);
+  if (rest.length < 1) throw new Error('leaderboard needs <owner/repo>. Usage: maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]');
+  if (rest.length > 1) throw new Error(`leaderboard takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const since = sinceFromFlags(flags);
   const gh = new GitHub(tokenFor(flags));
@@ -946,12 +946,12 @@ async function cmdLeaderboard(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdTrends(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('trends needs <owner/repo> — usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]');
-  if (rest.length > 1) throw new Error(`trends takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]`);
+  if (rest.length < 1) throw new Error('trends needs <owner/repo>. Usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]');
+  if (rest.length > 1) throw new Error(`trends takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const weeks = flags.weeks ?? DEFAULT_WEEKS;
   if (weeks > MAX_WEEKS) {
-    throw new Error(`Invalid value for --weeks: "${weeks}" — expected 1–${MAX_WEEKS}.`);
+    throw new Error(`Invalid value for --weeks: "${weeks}". Expected 1-${MAX_WEEKS}.`);
   }
   const gh = new GitHub(tokenFor(flags));
   const report = await fetchTrends(gh, owner, repo, weeks);
@@ -959,14 +959,14 @@ async function cmdTrends(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdCompare(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 2) throw new Error('compare needs two repos — usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]');
-  if (rest.length > 2) throw new Error(`compare takes exactly two <owner/repo> arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]`);
+  if (rest.length < 2) throw new Error('compare needs two repos. Usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]');
+  if (rest.length > 2) throw new Error(`compare takes exactly two <owner/repo> arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]`);
   const a = parseRepoSlug(rest[0]);
   const b = parseRepoSlug(rest[1]);
   // parseRepoSlug also accepts GitHub URLs, so compare the normalized
   // slugs: the same repo passed as a slug and as a URL is still the same repo.
   if (`${a.owner}/${a.repo}` === `${b.owner}/${b.repo}`) {
-    throw new Error(`compare needs two different repos — got ${a.owner}/${a.repo} twice.`);
+    throw new Error(`compare needs two different repos. Got ${a.owner}/${a.repo} twice.`);
   }
   const config = loadConfig();
   const gh = new GitHub(tokenFor(flags));
@@ -978,7 +978,7 @@ async function cmdCompare(rest: string[], flags: Flags): Promise<void> {
 }
 
 async function cmdMotivate(_rest: string[], flags: Flags): Promise<void> {
-  if (_rest.length > 0) throw new Error(`motivate takes no positional arguments — got ${_rest.length} (${_rest.join(' ')}). Usage: maintainer-kit motivate [--seed <n>] [--json]`);
+  if (_rest.length > 0) throw new Error(`motivate takes no positional arguments. Got ${_rest.length} (${_rest.join(' ')}). Usage: maintainer-kit motivate [--seed <n>] [--json]`);
   const line = randomMotivation(flags.seed);
   out(flags, line, { line });
 }
@@ -998,13 +998,13 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     return;
   }
   if (!DEMO_COMMANDS.some((c) => c === `maintainer-kit demo ${sub}` || c.startsWith(`maintainer-kit demo ${sub} `))) {
-    throw new Error(`Unknown demo command: ${sub} — run maintainer-kit demo for the list of demo commands.`);
+    throw new Error(`Unknown demo command: ${sub}. Run maintainer-kit demo for the list of demo commands.`);
   }
   if (sub === 'pr-review') {
     const n = subArgs.length > 0 ? Number(subArgs[0]) : DEMO_PR_NUMBER;
-    if (!Number.isInteger(n)) throw new Error(`Not a PR number: ${subArgs[0]} — expected a positive integer.`);
+    if (!Number.isInteger(n)) throw new Error(`Not a PR number: ${subArgs[0]}. Expected a positive integer.`);
     const pull = [...d.pulls, ...d.openPulls].find((p) => p.number === n);
-    if (!pull) throw new Error(`No demo PR #${n} — try ${DEMO_PR_NUMBER}.`);
+    if (!pull) throw new Error(`No demo PR #${n}. Try ${DEMO_PR_NUMBER}.`);
     const files = d.prFiles[n] ?? [];
     const review = summarizePull(pull, files, [], config);
     out(flags, reviewToMarkdown(review), review);
@@ -1145,7 +1145,7 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     console.log(html);
     return;
   }
-  throw new Error(`Unknown demo command: ${sub} — run maintainer-kit demo for the list of demo commands.`);
+  throw new Error(`Unknown demo command: ${sub}. Run maintainer-kit demo for the list of demo commands.`);
 }
 
 async function main(): Promise<void> {

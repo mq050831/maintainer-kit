@@ -43,7 +43,7 @@ function embedSection(markdown: string): string {
 
 export function weeklyToMarkdown(digest: WeeklyDigest): string {
   const lines = [
-    `# Weekly digest — ${digest.repo}`,
+    `# Weekly digest: ${digest.repo}`,
     '',
     '## Health',
     '',

@@ -71,12 +71,12 @@ test('buildReleasePlan uses the version as tag and title, notes as body', () => 
 test('the dry-run preview prints the exact tag, title, and body', () => {
   const plan = buildReleasePlan('v0.2.0', sampleNotes());
   const md = releasePreviewToMarkdown(plan, 'octocat/hello-world');
-  assert.match(md, /^# Release preview — octocat\/hello-world$/m);
+  assert.match(md, /^# Release preview: octocat\/hello-world$/m);
   assert.match(md, /^\*\*Tag:\*\* v0\.2\.0$/m);
   assert.match(md, /^\*\*Title:\*\* v0\.2\.0$/m);
   assert.match(md, /## Body/);
   assert.match(md, /Add dark mode \(#12\) by @alice/);
-  assert.match(md, /Dry run — nothing created\. Add --apply to create the release\./);
+  assert.match(md, /Dry run\. Nothing created\. Add --apply to create the release\./);
 });
 
 test('the preview with a created URL confirms instead of saying dry run', () => {

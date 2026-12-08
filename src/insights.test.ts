@@ -139,11 +139,11 @@ test('insightsToMarkdown renders the report with a risk warning', () => {
     ...commitsBy('bob', 2, '2026-10-01T10:00:00Z'),
   ], { repo: 'octocat/hello-world', since: '2026-09-01' });
   const md = insightsToMarkdown(report);
-  assert.match(md, /# Maintainer insights — octocat\/hello-world \(since 2026-09-01\)/);
+  assert.match(md, /# Maintainer insights: octocat\/hello-world \(since 2026-09-01\)/);
   assert.match(md, /Total commits: 10/);
   assert.match(md, /Total contributors: 2/);
   assert.match(md, /Bus factor: 1 \(top 1 contributor wrote 80% of commits\)/);
-  assert.match(md, /Top contributor: @alice — 8 commits \(80%\)/);
+  assert.match(md, /Top contributor: @alice: 8 commits \(80%\)/);
   assert.match(md, /Top 3 share: 100%/);
   assert.match(md, /Single-maintainer risk \(critical\): @alice wrote 80% of commits/);
   assert.match(md, /First-time vs returning contributors \(since 2026-09-01\)/);

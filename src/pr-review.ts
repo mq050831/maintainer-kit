@@ -293,11 +293,11 @@ export function summarizePull(
     risks.push({
       area: 'large-diff',
       level: total > 3000 || scored.length > 50 ? 'high' : 'medium',
-      detail: `${scored.length} files, +${scoredAdditions}/-${scoredDeletions} lines — consider splitting the change.`,
+      detail: `${scored.length} files, +${scoredAdditions}/-${scoredDeletions} lines. Consider splitting the change.`,
     });
   }
   if (files.some((f) => LOCKFILES.test(f.filename))) {
-    risks.push({ area: 'dependencies', level: 'medium', detail: 'Lockfile changed — check the dependency diff and audit output.' });
+    risks.push({ area: 'dependencies', level: 'medium', detail: 'Lockfile changed. Check the dependency diff and audit output.' });
   }
   // An empty riskPaths list means "nothing is sensitive". Matching is
   // by whole path segment (see isRiskPath), not raw substring, so
@@ -309,10 +309,10 @@ export function summarizePull(
     }
   }
   if (names.some((n) => MIGRATION.test(n))) {
-    risks.push({ area: 'data-migration', level: 'high', detail: 'Schema/migration change — needs a rollback plan and a backup note.' });
+    risks.push({ area: 'data-migration', level: 'high', detail: 'Schema/migration change. Needs a rollback plan and a backup note.' });
   }
   if (names.some((n) => WORKFLOW.test(n))) {
-    risks.push({ area: 'ci-workflow', level: 'medium', detail: 'CI workflow changed — verify the workflow run passes on this PR.' });
+    risks.push({ area: 'ci-workflow', level: 'medium', detail: 'CI workflow changed. Verify the workflow run passes on this PR.' });
   }
 
   // Per-file analysis: breaking changes, dependency changes, test gaps.
@@ -356,10 +356,10 @@ export function summarizePull(
       }
       // A package.json change outside dependency versions is a config change.
       if (nonDepChanged) {
-        breakingChanges.push({ kind: 'config', detail: 'package.json changed outside dependency versions — review for behavior/config impact.' });
+        breakingChanges.push({ kind: 'config', detail: 'package.json changed outside dependency versions. Review for behavior/config impact.' });
       }
     } else if (CONFIG_SCHEMA_FILE.test(f.filename)) {
-      breakingChanges.push({ kind: 'config', detail: `${f.filename} changed — config/schema change, check for breaking behaviour.` });
+      breakingChanges.push({ kind: 'config', detail: `${f.filename} changed. Config/schema change, check for breaking behaviour.` });
     }
   }
   if (breakingChanges.length > 0) {
@@ -372,10 +372,10 @@ export function summarizePull(
 
   const missingDescription = !pr.body || pr.body.trim().length < 20;
   if (missingDescription) {
-    risks.push({ area: 'missing-description', level: 'low', detail: 'PR body is empty or very short — ask for what/why.' });
+    risks.push({ area: 'missing-description', level: 'low', detail: 'PR body is empty or very short. Ask for what/why.' });
   }
   if (names.length > 0 && names.every((n) => DOCS_ONLY.test(n))) {
-    risks.push({ area: 'docs-only', level: 'low', detail: 'Documentation only — safe to merge after a skim.' });
+    risks.push({ area: 'docs-only', level: 'low', detail: 'Documentation only. Safe to merge after a skim.' });
   }
 
   const risk: RiskLevel = risks.some((r) => r.level === 'high')
@@ -434,25 +434,25 @@ export function summarizePull(
 
 export function reviewToMarkdown(r: PrReview): string {
   const lines = [
-    `## Maintainer review — PR #${r.number}: ${r.title}`,
+    `## Maintainer review: PR #${r.number}: ${r.title}`,
     ``,
     `- Author: @${r.author}`,
     `- Change: ${r.files} files, +${r.additions}/-${r.deletions}`,
     `- Overall risk: **${r.risk.toUpperCase()}**`,
-    `- Verdict: **${r.verdict === 'approve' ? 'APPROVE' : 'NEEDS WORK'}**${r.verdictReasons.length > 0 ? ` — ${r.verdictReasons.join('; ')}` : ''}`,
+    `- Verdict: **${r.verdict === 'approve' ? 'APPROVE' : 'NEEDS WORK'}**${r.verdictReasons.length > 0 ? ` (${r.verdictReasons.join('; ')})` : ''}`,
     ``,
   ];
   if (r.risks.length > 0) {
     lines.push(`### Risk areas`);
     for (const risk of r.risks) {
-      lines.push(`- [${risk.level}] **${risk.area}** — ${risk.detail}`);
+      lines.push(`- [${risk.level}] **${risk.area}**: ${risk.detail}`);
     }
     lines.push(``);
   }
   if (r.breakingChanges.length > 0) {
     lines.push(`### Breaking changes`);
     for (const b of r.breakingChanges) {
-      lines.push(`- **${b.kind}** — ${b.detail}`);
+      lines.push(`- **${b.kind}**: ${b.detail}`);
     }
     lines.push(``);
   }

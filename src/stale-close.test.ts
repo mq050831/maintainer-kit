@@ -88,9 +88,9 @@ test('planStaleClose of an empty report is empty', () => {
 test('staleCloseToMarkdown dry run lists each item with kind and staleness', () => {
   const md = staleCloseToMarkdown(planStaleClose(REPORT), false);
   assert.match(md, /Would close \(dry run/);
-  assert.match(md, /#2 — Old bug \(issue, 90d stale\)/);
-  assert.match(md, /#5 — Stale PR \(PR, 60d stale\)/);
-  assert.match(md, /Dry run — nothing was closed\. Add --apply to close these items\./);
+  assert.match(md, /#2: Old bug \(issue, 90d stale\)/);
+  assert.match(md, /#5: Stale PR \(PR, 60d stale\)/);
+  assert.match(md, /Dry run\. Nothing was closed\. Add --apply to close these items\./);
 });
 
 test('staleCloseToMarkdown applied run reports what was closed', () => {

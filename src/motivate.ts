@@ -5,33 +5,33 @@
 /** Warm, maintainer-themed one-liners. */
 export const MOTIVATION_LINES: string[] = [
   'Somewhere, a stranger\'s weekend project just worked because you fixed that bug.',
-  'Good maintainers don\'t write perfect code — they answer the next question kindly.',
+  'Good maintainers don\'t write perfect code. They answer the next question kindly.',
   'Your changelog is a love letter to everyone who updates without fear.',
   'Every issue you close is a small door you opened for someone else.',
   'The best release notes read like a thank-you card, not a police report.',
   'Nobody remembers a perfect release. Everybody remembers a maintainer who replied.',
   'You triaged it, labeled it, and left a kind note. That is the whole job, done well.',
   'A quiet repo with a cared-for README is worth ten loud ones.',
-  'Saying "not now" to a feature is also maintenance — and it keeps the project alive.',
+  'Saying "not now" to a feature is also maintenance, and it keeps the project alive.',
   'The contributor who fixed a typo today might fix your architecture tomorrow.',
   'Merge conflicts are just two people caring about the same file at the same time.',
   'Ship the small fix. The person waiting on it has already waited long enough.',
   'Your issue templates are doing invisible customer service right now.',
-  'A maintainer\'s superpower is not speed — it is showing up again next week.',
+  'A maintainer\'s superpower is not speed. It is showing up again next week.',
 ];
 
 /** Short, genuinely useful maintainer tips. */
 export const MAINTAINER_TIPS: string[] = [
   'Label new issues within a day: unlabeled issues are invisible to your future self.',
   'Write release notes for the person upgrading at midnight, not for the git log.',
-  'Close with a reason, not just a click — a one-line explanation prevents the same issue twice.',
+  'Close with a reason, not just a click. A one-line explanation prevents the same issue twice.',
   'Say no to a feature with a clear alternative; a kind "not now" beats a silent stall.',
   'Pin a "how to contribute" note to the top of your issues so first-timers don\'t have to guess.',
   'Review the smallest PR first: quick merges keep contributors coming back.',
-  'When a bug report lacks steps to reproduce, ask for exactly one thing — the smallest repro.',
+  'When a bug report lacks steps to reproduce, ask for exactly one thing: the smallest repro.',
   'Tag a release the same day you merge the last fix, while the context is still warm.',
   'Thank contributors by name in release notes; it costs one line and buys real loyalty.',
-  'Keep a short list of "good first issues" fresh — stale ones teach newcomers the project is abandoned.',
+  'Keep a short list of "good first issues" fresh. Stale ones teach newcomers the project is abandoned.',
 ];
 
 /**

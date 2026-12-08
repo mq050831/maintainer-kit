@@ -64,10 +64,10 @@ export function milestoneToMarkdown(report: MilestoneReport): string {
       : report.dueStatus === 'overdue'
         ? `Overdue by ${Math.abs(report.daysToDue ?? 0)} day(s).`
         : report.dueStatus === 'due-soon'
-          ? `Due in ${report.daysToDue} day(s) — due soon.`
-          : `Due in ${report.daysToDue} day(s) — on track.`;
+          ? `Due in ${report.daysToDue} day(s). Due soon.`
+          : `Due in ${report.daysToDue} day(s). On track.`;
   const lines = [
-    `# Milestone — ${report.title}`,
+    `# Milestone: ${report.title}`,
     ``,
     `${bar} ${report.percentComplete}% complete (${report.closedCount} closed / ${report.openCount} open)`,
     ``,

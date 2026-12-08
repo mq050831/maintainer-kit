@@ -81,7 +81,7 @@ export async function fetchCompareSide(
     },
     topContributors: summarizeContributors(commits).slice(0, 3),
     audit: {
-      note: 'Dependency audit needs a local checkout — run `maintainer-kit audit` in each repo\'s checkout for the full npm audit.',
+      note: 'Dependency audit needs a local checkout. Run `maintainer-kit audit` in each repo\'s checkout for the full npm audit.',
       licenseSpdx: inputs.licenseSpdx,
       hasReadme: inputs.hasReadme,
       ciWorkflows: inputs.ciWorkflows,
@@ -111,7 +111,7 @@ export async function compareRepos(
 
 function topContributorCell(side: CompareSide): string {
   const top = side.topContributors[0];
-  return top ? `@${top.login} (${top.commits} commits)` : '—';
+  return top ? `@${top.login} (${top.commits} commits)` : '-';
 }
 
 function shareCell(side: CompareSide): string {
@@ -131,7 +131,7 @@ export function compareToMarkdown(report: CompareReport): string {
   const row = (metric: string, left: string, right: string): string =>
     `| ${metric} | ${left} | ${right} |`;
   const lines = [
-    `# Repo comparison — ${a.repo} vs ${b.repo}`,
+    `# Repo comparison: ${a.repo} vs ${b.repo}`,
     ``,
     `| Metric | ${a.repo} | ${b.repo} |`,
     `| --- | ---: | ---: |`,
@@ -159,11 +159,11 @@ export function compareToMarkdown(report: CompareReport): string {
       ``,
     );
   } else {
-    lines.push(`Both repos score ${a.health.score}/100 — a tie.`, ``);
+    lines.push(`Both repos score ${a.health.score}/100, a tie.`, ``);
   }
   if (a.health.inputs.countsApproximate || b.health.inputs.countsApproximate) {
     lines.push(
-      '> Note: issue/PR counts are lower bounds for at least one repo — the GitHub search API was unavailable for it, so open counts come from the capped list fetch and closed counts are unknown.',
+      '> Note: issue/PR counts are lower bounds for at least one repo. The GitHub search API was unavailable for it, so open counts come from the capped list fetch and closed counts are unknown.',
       ``,
     );
   }

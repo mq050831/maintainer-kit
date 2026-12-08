@@ -115,7 +115,7 @@ test('reviewQueueToMarkdown renders the ranking with reasons', () => {
     pr({ number: 7, title: 'Fix the thing', author: 'bob' }),
   ], NOW));
   assert.match(md, /# Review queue \(1\)/);
-  assert.match(md, /#7 — Fix the thing/);
+  assert.match(md, /#7: Fix the thing/);
   assert.match(md, /@bob/);
   assert.match(md, /no reviews yet/);
 });

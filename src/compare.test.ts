@@ -73,7 +73,7 @@ function side(repo: string, overrides: Partial<HealthInputs> = {}): CompareSide 
       { login: 'bob', commits: 5, firstSeen: '2026-02-01T00:00:00Z', lastSeen: '2026-11-01T00:00:00Z' },
     ],
     audit: {
-      note: 'Dependency audit needs a local checkout — run `maintainer-kit audit` in each repo\'s checkout for the full npm audit.',
+      note: 'Dependency audit needs a local checkout. Run `maintainer-kit audit` in each repo\'s checkout for the full npm audit.',
       licenseSpdx: inputs.licenseSpdx,
       hasReadme: inputs.hasReadme,
       ciWorkflows: inputs.ciWorkflows,
@@ -114,7 +114,7 @@ test('compareToMarkdown renders a side-by-side table and names the winner', () =
   };
   assert.ok(a.health.score > b.health.score, `alpha ${a.health.score} should beat beta ${b.health.score}`);
   const md = compareToMarkdown(report);
-  assert.match(md, /# Repo comparison — octo\/alpha vs octo\/beta/);
+  assert.match(md, /# Repo comparison: octo\/alpha vs octo\/beta/);
   assert.match(md, new RegExp(`\\| Health score \\| ${a.health.score}/100 \\| ${b.health.score}/100 \\|`));
   assert.match(md, /\| Open issues \| 3 \| 20 \|/);
   assert.match(md, /\| Open PRs \| 1 \| 8 \|/);
@@ -135,7 +135,7 @@ test('compareToMarkdown reports a tie and flags approximate counts', () => {
   const b = side('o/b', { countsApproximate: true, openIssues: 200 });
   const report: CompareReport = { repos: [a, b], higherHealth: null };
   const md = compareToMarkdown(report);
-  assert.match(md, new RegExp(`Both repos score ${a.health.score}/100 — a tie`));
+  assert.match(md, new RegExp(`Both repos score ${a.health.score}/100, a tie`));
   assert.match(md, /lower bounds/);
 });
 
@@ -145,7 +145,7 @@ test('compareToMarkdown handles missing contributors and response times', () => 
   a.topContributors = [];
   b.topContributors = [];
   const md = compareToMarkdown({ repos: [a, b], higherHealth: null });
-  assert.match(md, /\| Top contributor \| — \| — \|/);
+  assert.match(md, /\| Top contributor \| - \| - \|/);
   assert.match(md, /\| Top contributor share \| unknown \| unknown \|/);
   assert.match(md, /\| Median first response \| unknown \| unknown \|/);
 });

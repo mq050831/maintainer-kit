@@ -39,7 +39,7 @@ export function initConfigFile(dir: string = process.cwd(), force = false): { pa
   const path = join(dir, CONFIG_FILENAME);
   if (existsSync(path) && !force) {
     throw new Error(
-      `.maintainerkit.json already exists at ${path} — use --force to overwrite it (your current file will be replaced).`,
+      `.maintainerkit.json already exists at ${path}. Use --force to overwrite it (your current file will be replaced).`,
     );
   }
   writeFileSync(path, buildConfigTemplate(), 'utf8');

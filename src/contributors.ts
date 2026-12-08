@@ -66,7 +66,7 @@ export function contributorsToMarkdown(
   windowLabel: string,
 ): string {
   const lines = [
-    `# Contributors — ${windowLabel}`,
+    `# Contributors: ${windowLabel}`,
     ``,
     `Total contributors: ${summary.length}`,
     ``,

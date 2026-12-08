@@ -89,10 +89,10 @@ test('milestoneToMarkdown renders progress bar, counts, and due status', () => {
     milestone({ dueOn: '2026-12-15T12:00:00Z' }),
     NOW,
   ));
-  assert.match(md, /# Milestone — v1\.0/);
+  assert.match(md, /# Milestone: v1\.0/);
   assert.match(md, /80% complete \(8 closed \/ 2 open\)/);
   assert.match(md, /Due status: due-soon/);
-  assert.match(md, /Due in 7 day\(s\) — due soon/);
+  assert.match(md, /Due in 7 day\(s\)\. Due soon/);
 });
 
 test('milestoneToMarkdown renders an overdue milestone', () => {

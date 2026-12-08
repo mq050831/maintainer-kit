@@ -115,7 +115,7 @@ test('leaderboardToMarkdown renders a ranked table and handles empty input', () 
     [{ login: 'alice', points: 21, prs: 2, commits: 3, reviews: 4, tier: 'Regular' }],
     'last 30 days',
   );
-  assert.match(md, /# Leaderboard — last 30 days/);
+  assert.match(md, /# Leaderboard: last 30 days/);
   assert.match(md, /Total contributors: 1/);
   assert.match(md, /\| 1 \| @alice \| 21 \| 2 \| 3 \| 4 \| Regular \|/);
   assert.match(md, /Points = commits × 1 \+ merged PRs × 5 \+ reviews × 2/);

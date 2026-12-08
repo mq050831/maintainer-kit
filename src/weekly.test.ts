@@ -44,9 +44,9 @@ function sampleDigest(): WeeklyDigest {
 
 test('weekly digest has one H1 and the three sections in order', () => {
   const md = weeklyToMarkdown(sampleDigest());
-  assert.match(md, /^# Weekly digest — octocat\/hello-world$/m);
+  assert.match(md, /^# Weekly digest: octocat\/hello-world$/m);
   const h1s = md.split('\n').filter((l) => l.startsWith('# '));
-  assert.deepEqual(h1s, ['# Weekly digest — octocat/hello-world'], 'sub-report titles must not leak in as H1s');
+  assert.deepEqual(h1s, ['# Weekly digest: octocat/hello-world'], 'sub-report titles must not leak in as H1s');
   const sections = ['## Health', '## Stale', '## Contributors'];
   let last = -1;
   for (const s of sections) {
@@ -63,7 +63,7 @@ test('weekly digest reuses the sub-report content', () => {
   assert.match(md, /- Issues: 2 open \/ 8 closed \(1 stale\)/);
   // Stale: the stale item, under a demoted heading.
   assert.match(md, /### Stale issues \(1\)/);
-  assert.match(md, /- #7 — Old bug \(45d stale\)/);
+  assert.match(md, /- #7: Old bug \(45d stale\)/);
   // Contributors: the ranked table rows.
   assert.match(md, /\| 1 \| @alice \| 10 \|/);
   assert.match(md, /\| 2 \| @bob \| 3 \|/);
@@ -101,7 +101,7 @@ test('weekly digest renders cleanly when every sub-report is empty', () => {
   digest.stale = { issues: [], prs: [], daysIssue: 30, daysPR: 14 };
   digest.contributors = [];
   const md = weeklyToMarkdown(digest);
-  assert.match(md, /^# Weekly digest — octocat\/hello-world$/m);
+  assert.match(md, /^# Weekly digest: octocat\/hello-world$/m);
   assert.match(md, /No items stale for 30\+ days\./);
   assert.match(md, /No commits in this window\./);
   // 15/100: responsiveness still scores 5 (unknown first response) + 10

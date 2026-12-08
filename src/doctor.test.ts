@@ -163,9 +163,9 @@ test('doctorToMarkdown renders a checklist with icons, fixes, and a summary', as
     nodeVersion: 'v20.0.0',
   }));
   const md = doctorToMarkdown(report);
-  assert.match(md, /^# Doctor — setup check/m);
-  assert.match(md, /⚠️ \*\*GitHub token\*\* — no token/);
-  assert.match(md, /❌ \*\*Node\.js and npm\*\* — Node v20\.0\.0 is below/);
+  assert.match(md, /^# Doctor: setup check/m);
+  assert.match(md, /⚠️ \*\*GitHub token\*\*: no token/);
+  assert.match(md, /❌ \*\*Node\.js and npm\*\*: Node v20\.0\.0 is below/);
   assert.match(md, /Fix: Set GITHUB_TOKEN/);
   assert.match(md, /Fix: Upgrade Node\.js/);
   assert.match(md, /1 check failed\./);

@@ -141,7 +141,7 @@ export function triageIssue(
   const labels = custom.length > 0 ? custom : ['triage-needed'];
   const reason = custom.length > 0
     ? `No built-in rule matched, but custom label rule(s) matched: ${custom.join(', ')}.`
-    : 'No keyword rule matched — needs a human look.';
+    : 'No keyword rule matched. Needs a human look.';
   return { labels, priority: 'P2', reason, changes: buildChanges(labels, 'P2') };
 }
 
@@ -150,7 +150,7 @@ export function triageToMarkdown(
   result: TriageResult,
 ): string {
   return [
-    `## Triage — issue #${issue.number}: ${issue.title}`,
+    `## Triage: issue #${issue.number}: ${issue.title}`,
     ``,
     `- Labels: ${result.labels.map((l) => '`' + l + '`').join(', ')}`,
     `- Priority: **${result.priority}**`,

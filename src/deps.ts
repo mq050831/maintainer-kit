@@ -309,20 +309,20 @@ export async function auditDeps(dir: string, opts: DepsOptions = {}): Promise<De
   try {
     stat = statSync(resolved);
   } catch {
-    throw new Error(`deps: directory not found: ${dir} (resolved to ${resolved}) — pass an existing directory with --dir <path>, e.g. --dir .`);
+    throw new Error(`deps: directory not found: ${dir} (resolved to ${resolved}). Pass an existing directory with --dir <path>, e.g. --dir .`);
   }
   if (!stat.isDirectory()) {
-    throw new Error(`deps: not a directory: ${dir} — --dir must point to a directory, not a file.`);
+    throw new Error(`deps: not a directory: ${dir}. --dir must point to a directory, not a file.`);
   }
   const pkgPath = join(resolved, 'package.json');
   if (!existsSync(pkgPath)) {
-    throw new Error(`deps: no package.json in ${resolved} — --dir must point to a Node project directory.`);
+    throw new Error(`deps: no package.json in ${resolved}. --dir must point to a Node project directory.`);
   }
   let pkg: PackageJson;
   try {
     pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as PackageJson;
   } catch (err) {
-    throw new Error(`deps: invalid package.json in ${resolved}: ${(err as Error).message} — fix the JSON and try again.`);
+    throw new Error(`deps: invalid package.json in ${resolved}: ${(err as Error).message}. Fix the JSON and try again.`);
   }
   const declared: { name: string; kind: DepEntry['kind']; range: string }[] = [];
   for (const [name, range] of Object.entries(pkg.dependencies ?? {})) {
@@ -368,17 +368,17 @@ export async function auditDeps(dir: string, opts: DepsOptions = {}): Promise<De
     dependencies: entries,
   };
   if (!registryReachable) {
-    report.warnings.push('npm registry unreachable — latest/wanted versions are unknown, so this report is incomplete, not a clean bill of health. Check your network and try again.');
+    report.warnings.push('npm registry unreachable. Latest/wanted versions are unknown, so this report is incomplete, not a clean bill of health. Check your network and try again.');
   }
   if (entries.some((e) => e.latest === null) && registryReachable) {
-    report.warnings.push('Some packages were not found on the npm registry — their latest versions are unknown.');
+    report.warnings.push('Some packages were not found on the npm registry. Their latest versions are unknown.');
   }
   return report;
 }
 
 export function depsToMarkdown(report: DepsReport): string {
   const lines = [
-    `## Dependency freshness — ${report.dir}`,
+    `## Dependency freshness: ${report.dir}`,
     ``,
   ];
   if (report.total === 0) {
@@ -388,7 +388,7 @@ export function depsToMarkdown(report: DepsReport): string {
     lines.push(`- Freshness score: ${score} (${report.total} direct dependencies: ${report.upToDate} up to date, ${report.minor} minor, ${report.major} major, ${report.unknown} unknown)`, ``);
   }
   if (report.warnings.length > 0) {
-    for (const w of report.warnings) lines.push(`> ⚠️ ${w}`, ``);
+    for (const w of report.warnings) lines.push(`> ${w}`, ``);
   }
   const outdated = report.dependencies.filter((e) => e.status === 'minor' || e.status === 'major');
   if (outdated.length > 0) {
@@ -404,7 +404,7 @@ export function depsToMarkdown(report: DepsReport): string {
   if (unknown.length > 0) {
     lines.push(`### Unknown status`);
     for (const d of unknown) {
-      lines.push(`- **${d.name}** (${d.kind}, ${d.range}) — current ${d.current ?? 'not installed'}, latest ${d.latest ?? 'unknown'}`);
+      lines.push(`- **${d.name}** (${d.kind}, ${d.range}): current ${d.current ?? 'not installed'}, latest ${d.latest ?? 'unknown'}`);
     }
     lines.push(``);
   }

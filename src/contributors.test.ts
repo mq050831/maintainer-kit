@@ -105,7 +105,7 @@ test('contributorsToMarkdown renders a ranked table', () => {
     ],
     'last 30 days',
   );
-  assert.match(md, /# Contributors — last 30 days/);
+  assert.match(md, /# Contributors: last 30 days/);
   assert.match(md, /Total contributors: 2/);
   assert.match(md, /\| 1 \| @alice \| 3 \| 2026-12-01 \| 2026-12-05 \|/);
   assert.match(md, /\| 2 \| @bob \| 1 \| 2026-12-02 \| 2026-12-02 \|/);

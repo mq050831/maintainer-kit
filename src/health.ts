@@ -137,7 +137,7 @@ function responseTimeScore(hours: number | null): { score: number; note: string 
   if (hours === null) {
     return {
       score: 5,
-      note: 'Median first-response time unknown — no sampled issue had a comment (+5 of 15).',
+      note: 'Median first-response time unknown: no sampled issue had a comment (+5 of 15).',
     };
   }
   if (hours <= 4) return { score: 15, note: `Median first response ${hours}h (<= 4h) (+15).` };
@@ -192,9 +192,9 @@ function scoreCommunity(input: HealthInputs): AreaScore {
     // closed counts are unknown. Score neutrally instead of pretending
     // nothing was ever closed.
     score += 6;
-    notes.push('Closure rate unknown (search API unavailable for this repo) — neutral (+6).');
+    notes.push('Closure rate unknown (search API unavailable for this repo). Neutral (+6).');
   } else if (total === 0) {
-    notes.push('No issues or PRs on record — closure rate unknown (+0).');
+    notes.push('No issues or PRs on record. Closure rate unknown (+0).');
   } else {
     const ratio = closed / total;
     if (ratio >= 0.8) {
@@ -217,25 +217,25 @@ function scoreCommunity(input: HealthInputs): AreaScore {
   const commits = input.contributorCommitCounts;
   const totalCommits = commits.reduce((sum, n) => sum + n, 0);
   if (totalCommits === 0 || commits.length === 0) {
-    notes.push('No commits counted — bus factor unknown (+0).');
+    notes.push('No commits counted. Bus factor unknown (+0).');
   } else {
     const top = Math.max(...commits);
     const share = top / totalCommits;
     if (share <= 0.25) {
       score += 13;
-      notes.push(`Top contributor wrote ${Math.round(share * 100)}% of commits — healthy spread (+13).`);
+      notes.push(`Top contributor wrote ${Math.round(share * 100)}% of commits. Healthy spread (+13).`);
     } else if (share <= 0.5) {
       score += 9;
       notes.push(`Top contributor wrote ${Math.round(share * 100)}% of commits (+9).`);
     } else if (share <= 0.75) {
       score += 3;
       notes.push(
-        `Top contributor wrote ${Math.round(share * 100)}% of commits — bus factor risk (+3).`,
+        `Top contributor wrote ${Math.round(share * 100)}% of commits. Bus factor risk (+3).`,
       );
     } else {
       score += 1;
       notes.push(
-        `Top contributor wrote ${Math.round(share * 100)}% of commits — bus factor risk (+1).`,
+        `Top contributor wrote ${Math.round(share * 100)}% of commits. Bus factor risk (+1).`,
       );
     }
   }
@@ -269,7 +269,7 @@ export function scoreHealth(input: HealthInputs): HealthReport {
 /** Render a health report as Markdown. `slug` is "owner/repo" when known. */
 export function healthToMarkdown(report: HealthReport, slug?: string): string {
   const lines: string[] = [];
-  lines.push(`# Repo health${slug ? ` — ${slug}` : ''}`);
+  lines.push(`# Repo health${slug ? `: ${slug}` : ''}`);
   lines.push('');
   lines.push(`**Overall score: ${report.score}/100**`);
   lines.push('');
@@ -281,14 +281,14 @@ export function healthToMarkdown(report: HealthReport, slug?: string): string {
   lines.push('');
   if (report.busFactorRisk && report.topContributorShare !== null) {
     lines.push(
-      `> ⚠️ **Bus factor risk:** the top contributor wrote ${Math.round(report.topContributorShare * 100)}% of counted commits.`,
+      `> **Bus factor risk:** the top contributor wrote ${Math.round(report.topContributorShare * 100)}% of counted commits.`,
     );
     lines.push('');
   }
   const i = report.inputs;
   if (i.countsApproximate) {
     lines.push(
-      '> Note: issue/PR counts are lower bounds — the GitHub search API was unavailable for this repo, so open counts come from the capped list fetch and closed counts are unknown.',
+      '> Note: issue/PR counts are lower bounds. The GitHub search API was unavailable for this repo, so open counts come from the capped list fetch and closed counts are unknown.',
     );
     lines.push('');
   }

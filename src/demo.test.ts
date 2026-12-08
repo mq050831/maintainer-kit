@@ -204,7 +204,7 @@ test('weekly digest renders from the fixtures', () => {
     contributors: summarizeContributors(d.commits),
     contributorsWindow: 'all time (latest 300 commits)',
   });
-  assert.match(md, /# Weekly digest — demo\/maintainer-kit/);
+  assert.match(md, /# Weekly digest: demo\/maintainer-kit/);
   assert.match(md, /Overall score: 85\/100/);
   assert.match(md, /@alice/);
 });

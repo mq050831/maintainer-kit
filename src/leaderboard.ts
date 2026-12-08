@@ -145,7 +145,7 @@ export function buildLeaderboardFromHistory(
 
 /** Render a leaderboard as a Markdown table. */
 export function leaderboardToMarkdown(board: LeaderboardEntry[], windowLabel: string): string {
-  const lines = ['# Leaderboard — ' + windowLabel, '', `Total contributors: ${board.length}`, ''];
+  const lines = ['# Leaderboard: ' + windowLabel, '', `Total contributors: ${board.length}`, ''];
   if (board.length === 0) {
     lines.push('No activity in this window.', '');
   } else {

@@ -63,14 +63,14 @@ function scoreOne(issue: FirstIssueInput, now: Date): RankedFirstIssue {
   score += labelBonus;
   if (labels.includes('security')) {
     score -= 30;
-    reasons.push("label 'security' — not a first issue (-30)");
+    reasons.push("label 'security': not a first issue (-30)");
   }
 
   // Body length: well-described but not huge is ideal.
   const bodyLen = (issue.body ?? '').trim().length;
   if (bodyLen === 0) {
     score -= 10;
-    reasons.push('empty body — no description to work from (-10)');
+    reasons.push('empty body: no description to work from (-10)');
   } else if (bodyLen <= 2000) {
     score += 10;
     reasons.push(`short, well-described body (${bodyLen} chars) (+10)`);
@@ -89,17 +89,17 @@ function scoreOne(issue: FirstIssueInput, now: Date): RankedFirstIssue {
     reasons.push(`${issue.comments} comment(s) (+0)`);
   } else if (issue.comments <= 9) {
     score -= 10;
-    reasons.push(`${issue.comments} comments — already a busy thread (-10)`);
+    reasons.push(`${issue.comments} comments: already a busy thread (-10)`);
   } else {
     score -= 20;
-    reasons.push(`${issue.comments} comments — long-running discussion (-20)`);
+    reasons.push(`${issue.comments} comments: long-running discussion (-20)`);
   }
 
   // Age: old untouched issues are usually stale or abandoned.
   const ageDays = (now.getTime() - new Date(issue.created_at).getTime()) / (24 * 60 * 60 * 1000);
   if (ageDays > STALE_DAYS) {
     score -= 15;
-    reasons.push(`created ${Math.floor(ageDays)} days ago — stale (-15)`);
+    reasons.push(`created ${Math.floor(ageDays)} days ago: stale (-15)`);
   } else if (ageDays > WARN_DAYS) {
     score -= 5;
     reasons.push(`created ${Math.floor(ageDays)} days ago (-5)`);

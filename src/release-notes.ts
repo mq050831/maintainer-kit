@@ -118,14 +118,14 @@ export function notesToMarkdown(notes: ReleaseNotes): string {
     if (items.length === 0) return;
     lines.push(`### ${title}`, ...items, ``);
   };
-  section('⚠ Breaking changes', notes.breaking);
+  section('Breaking changes', notes.breaking);
   section('Features', notes.features);
   section('Bug fixes', notes.fixes);
   section('Documentation', notes.docs);
   section('Other changes', notes.other);
   if (notes.contributors.length > 0) {
     const names = notes.contributors.map((c) => {
-      const first = notes.firstTimers.includes(c) ? ' (first contribution 🎉)' : '';
+      const first = notes.firstTimers.includes(c) ? ' (first contribution)' : '';
       return `@${c}${first}`;
     });
     lines.push(`### Contributors`, names.join(', '), ``);
@@ -163,7 +163,7 @@ export function notesToChangelog(notes: ReleaseNotes, date = today()): string {
   if (notes.contributors.length > 0) {
     lines.push(`### Contributors`, ``);
     for (const c of notes.contributors) {
-      const first = notes.firstTimers.includes(c) ? ' — first contribution 🎉' : '';
+      const first = notes.firstTimers.includes(c) ? ' (first contribution)' : '';
       lines.push(`- @${c}${first}`);
     }
     lines.push(``);

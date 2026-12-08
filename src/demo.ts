@@ -359,7 +359,7 @@ export const DEMO_COMMANDS: string[] = [
 /** Short help text describing what demo mode does. */
 export function demoHelp(): string {
   return [
-    'Demo mode — try every read-only command with no network and no token.',
+    'Demo mode. Try every read-only command with no network and no token.',
     '',
     `Runs against a fictional repo (${DEMO_REPO}) with built-in fixture`,
     'data: merged and open PRs, open issues, commits, health signals,',

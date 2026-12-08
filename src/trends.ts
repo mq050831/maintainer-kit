@@ -113,7 +113,7 @@ function section(title: string, total: number, weeks: number, values: number[], 
 export function trendsToMarkdown(report: TrendsReport): string {
   const labels = report.buckets.map((b) => b.weekStart);
   const lines = [
-    `# Activity trends — ${report.repo} (last ${report.weeks} weeks)`,
+    `# Activity trends: ${report.repo} (last ${report.weeks} weeks)`,
     ``,
     `Weeks run ${report.windowStart} to ${report.windowEnd} (oldest first).`,
     ``,
@@ -129,7 +129,7 @@ export function trendsToMarkdown(report: TrendsReport): string {
   );
   if (report.capped) {
     lines.push(
-      '> Note: counts are lower bounds — the commit list (latest 300) or the issue/PR list (latest 500) hit its cap on this repo, so activity older than the cap is missing.',
+      '> Note: counts are lower bounds. The commit list (latest 300) or the issue/PR list (latest 500) hit its cap on this repo, so activity older than the cap is missing.',
       ``,
     );
   }
@@ -151,7 +151,7 @@ export async function fetchTrends(
   now: Date = new Date(),
 ): Promise<TrendsReport> {
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > MAX_WEEKS) {
-    throw new Error(`Invalid weeks: ${weeks} — expected 1–${MAX_WEEKS}.`);
+    throw new Error(`Invalid weeks: ${weeks}. Expected 1-${MAX_WEEKS}.`);
   }
   const since = new Date(now.getTime() - weeks * MS_PER_WEEK).toISOString();
   const [commits, items] = await Promise.all([
