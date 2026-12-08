@@ -446,6 +446,7 @@ function contributorsSection(assetsDir: string, contributors: ContributorSummary
     ? emptyState(assetsDir, 'contributors', 'Top contributors', 'No commits in this window.')
     : `<canvas id="contributors-chart" width="640" height="240" aria-label="Bar chart of commits per contributor"></canvas>
     <table>
+      <colgroup><col style="width:5%"><col style="width:20%"><col style="width:10%"><col style="width:8%"><col style="width:9%"><col style="width:9%"><col style="width:19.5%"><col style="width:19.5%"></colgroup>
       <thead><tr><th>#</th><th>Contributor</th><th>Commits</th><th>PRs</th><th>Reviews</th><th>Score</th><th>First seen</th><th>Last seen</th></tr></thead>
       <tbody id="contributors-body"></tbody>
     </table>`;
@@ -470,7 +471,7 @@ function staleSection(assetsDir: string, stale: StaleReport): string {
   const MAX_STALE_ROWS = 25;
   const table = (kind: 'issue' | 'pr', title: string, items: { number: number; title: string; daysStale: number }[], days: number): string => {
     if (items.length === 0) {
-      return `<div class="stale-group" data-stale-kind="${kind}"><h3>${escapeHtml(title)}</h3>${emptyState(assetsDir, 'stale', title, `No items stale for ${days}+ days — nice work!`)}</div>`;
+      return `<div class="stale-group" data-stale-kind="${kind}"><h3>${escapeHtml(title)}</h3>${emptyState(assetsDir, 'stale', title, `No items stale for ${days}+ days. Nice work!`)}</div>`;
     }
     const shown = items.slice(0, MAX_STALE_ROWS);
     const rows = shown
@@ -480,10 +481,11 @@ function staleSection(assetsDir: string, stale: StaleReport): string {
       )
       .join('\n');
     const more = items.length > MAX_STALE_ROWS
-      ? `<p class="muted">&hellip;and ${items.length - MAX_STALE_ROWS} more stale ${kind === 'issue' ? 'issues' : 'pull requests'}.</p>`
+      ? `<p class="muted">And ${items.length - MAX_STALE_ROWS} more stale ${kind === 'issue' ? 'issues' : 'pull requests'}.</p>`
       : '';
     return `<div class="stale-group" data-stale-kind="${kind}"><h3>${escapeHtml(title)} (${items.length})</h3>
     <table>
+      <colgroup><col style="width:12%"><col style="width:70%"><col style="width:18%"></colgroup>
       <thead><tr><th>#</th><th>Title</th><th>Stale for</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>${more}</div>`;
@@ -520,6 +522,7 @@ function prsSection(assetsDir: string, prs: GhPull[]): string {
     ${cardHead(assetsDir, 'prs', 'prs', `Recent merged PRs (${prs.length})`)}
     <div class="card-body">
     <table>
+      <colgroup><col style="width:8%"><col style="width:52%"><col style="width:15%"><col style="width:13%"><col style="width:12%"></colgroup>
       <thead><tr><th>#</th><th>Title</th><th>Author</th><th>Merged</th><th>Diff</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -529,14 +532,24 @@ function prsSection(assetsDir: string, prs: GhPull[]): string {
 
 function auditSection(assetsDir: string, audit: AuditSummary, outdated: OutdatedSummary): string {
   const tone = vulnTone(audit);
-  const counts = `<p>Vulnerabilities: <strong>${audit.total}</strong> total — critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''}.</p>
+  const counts = `<p>Vulnerabilities: <strong>${audit.total}</strong> total (critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''}).</p>
     <p>Outdated packages: <strong>${outdated.count}</strong> (${outdated.major.length} major, ${outdated.minor.length} minor).</p>`;
   const vulnList = audit.top.length === 0
     ? emptyState(assetsDir, 'dashboard', 'Dependency audit', 'No vulnerabilities found.')
-    : `<ul>${audit.top.map((v) => `<li><span class="sev ${escapeHtml(v.severity)}">${escapeHtml(v.severity)}</span> <strong>${escapeHtml(v.name)}</strong> — ${escapeHtml(v.title)}</li>`).join('\n')}</ul>`;
+    : `<h3>Top vulnerabilities</h3>
+    <table>
+      <colgroup><col style="width:13%"><col style="width:22%"><col style="width:65%"></colgroup>
+      <thead><tr><th>Severity</th><th>Package</th><th>Title</th></tr></thead>
+      <tbody>${audit.top.map((v) => `<tr><td><span class="sev ${escapeHtml(v.severity)}">${escapeHtml(v.severity)}</span></td><td><strong>${escapeHtml(v.name)}</strong></td><td>${escapeHtml(v.title)}</td></tr>`).join('\n')}</tbody>
+    </table>`;
   const majorList = outdated.major.length === 0
     ? ''
-    : `<h3>Major updates available</h3><ul>${outdated.major.map((d) => `<li><strong>${escapeHtml(d.name)}</strong>: ${escapeHtml(d.current)} → ${escapeHtml(d.latest)} (wanted ${escapeHtml(d.wanted)})</li>`).join('\n')}</ul>`;
+    : `<h3>Major updates available</h3>
+    <table>
+      <colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>
+      <thead><tr><th>Package</th><th>Current</th><th>Wanted</th><th>Latest</th></tr></thead>
+      <tbody>${outdated.major.map((d) => `<tr><td><strong>${escapeHtml(d.name)}</strong></td><td>${escapeHtml(d.current)}</td><td>${escapeHtml(d.wanted)}</td><td>${escapeHtml(d.latest)}</td></tr>`).join('\n')}</tbody>
+    </table>`;
   return `<section class="card" id="card-audit">
     ${cardHead(assetsDir, 'audit', 'dashboard', 'Dependency audit')}
     <div class="card-body">
@@ -557,7 +570,11 @@ function achievementsSection(assetsDir: string, achievements: ContributorAchieve
     .slice(0, 8);
   const body = flat.length === 0
     ? emptyState(assetsDir, 'achievements', 'Achievements preview', 'No achievements earned in this window yet.')
-    : `<ul class="badge-list">${flat.map((b) => `<li><span class="badge-dot" aria-hidden="true"></span><strong>${escapeHtml(b.login)}</strong> — ${escapeHtml(b.name)}<span class="muted"> (${escapeHtml(b.description)})</span></li>`).join('\n')}</ul>`;
+    : `<table>
+      <colgroup><col style="width:20%"><col style="width:30%"><col style="width:50%"></colgroup>
+      <thead><tr><th>Contributor</th><th>Achievement</th><th>Description</th></tr></thead>
+      <tbody>${flat.map((b) => `<tr><td>${escapeHtml(b.login)}</td><td>${escapeHtml(b.name)}</td><td class="muted">${escapeHtml(b.description)}</td></tr>`).join('\n')}</tbody>
+    </table>`;
   return `<section class="card" id="card-achievements">
     ${cardHead(assetsDir, 'achievements', 'achievements', 'Achievements preview')}
     <div class="card-body">${body}</div>
@@ -594,11 +611,15 @@ function activitySection(assetsDir: string, prs: GhPull[], reviewers: ReviewerSu
     .slice(0, 10);
   const timeline = merged.length === 0
     ? emptyState(assetsDir, 'activity', 'Activity timeline', 'No merged PRs in this window.')
-    : `<ol class="timeline">${merged.map((pr) => `<li><span class="timeline-date">${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</span><span class="timeline-title">#${pr.number} ${escapeHtml(pr.title)}</span><span class="timeline-author muted">by ${escapeHtml(pr.user.login)}</span></li>`).join('\n')}</ol>`;
+    : `<table>
+      <colgroup><col style="width:13%"><col style="width:67%"><col style="width:20%"></colgroup>
+      <thead><tr><th>Date</th><th>PR</th><th>Author</th></tr></thead>
+      <tbody>${merged.map((pr) => `<tr><td>${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</td><td>#${pr.number} ${escapeHtml(pr.title)}</td><td>${escapeHtml(pr.user.login)}</td></tr>`).join('\n')}</tbody>
+    </table>`;
   const reviewerList = (reviewers ?? []).slice(0, 10);
   const reviewersBody = reviewerList.length === 0
     ? emptyState(assetsDir, 'reviewers', 'Top reviewers', 'No reviews on the recent merged PRs.')
-    : `<table><thead><tr><th>#</th><th>Reviewer</th><th>Reviews</th></tr></thead><tbody>${reviewerList.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.login)}</td><td>${r.reviews}</td></tr>`).join('\n')}</tbody></table>`;
+    : `<table><colgroup><col style="width:8%"><col style="width:72%"><col style="width:20%"></colgroup><thead><tr><th>#</th><th>Reviewer</th><th>Reviews</th></tr></thead><tbody>${reviewerList.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.login)}</td><td>${r.reviews}</td></tr>`).join('\n')}</tbody></table>`;
   const labelList = (labels ?? []).slice(0, 8);
   const labelsBody = labelList.length === 0
     ? emptyState(assetsDir, 'labels', 'Label distribution', 'No labels on open issues or PRs.')
@@ -723,7 +744,7 @@ section.card.collapsed .card-head { margin-bottom: 0; padding-bottom: 0; border-
 .section-icon-img { display: block; width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }
 .icon-tile { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--tile-bg, #64748b); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; }
 .icon-tile.logo-img { width: 48px; height: 48px; border-radius: 12px; font-size: 24px; }
-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; table-layout: fixed; font-variant-numeric: tabular-nums; }
 th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
 th { background: var(--surface-muted); color: var(--ink); white-space: nowrap; }
 td { overflow-wrap: break-word; }
@@ -787,15 +808,6 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--borde
 .collapse-btn:active { transform: scale(0.94); }
 #theme-toggle { flex: none; }
 .stale-group.hidden { display: none; }
-.timeline { list-style: none; margin: 0; padding: 0; }
-.timeline li { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.timeline li:last-child { border-bottom: 0; }
-.timeline-date { flex: none; width: 96px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
-.timeline-title { flex: 1; min-width: 200px; color: var(--ink); }
-.badge-list { list-style: none; margin: 0; padding: 0; }
-.badge-list li { padding: 6px 0; border-bottom: 1px solid var(--border); }
-.badge-list li:last-child { border-bottom: 0; }
-.badge-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--amber); margin-right: 8px; }
 .cmd-list { list-style: none; margin: 0; padding: 0; }
 .cmd-list li { padding: 4px 0; }
 .cmd-list code { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 13px; overflow-wrap: anywhere; }
@@ -947,7 +959,7 @@ const DASHBOARD_JS = `
   var copyBtn = $('copy-summary');
   var copyStatus = $('copy-status');
   function summaryMarkdown() {
-    var lines = ['# ' + (data.repo ? data.repo.fullName : 'repo') + ' — maintainer dashboard'];
+    var lines = ['# ' + (data.repo ? data.repo.fullName : 'repo') + ': maintainer dashboard'];
     lines.push('');
     if (data.health) lines.push('- Health score: ' + data.health.score + '/100');
     if (data.contributors && data.contributors.length) {
@@ -1137,7 +1149,7 @@ export function renderDashboard(data: DashboardData, opts: DashboardOptions = {}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashboard — ${escapeHtml(repo.fullName)}</title>
+<title>Dashboard: ${escapeHtml(repo.fullName)}</title>
 <script>(function(){try{var t=localStorage.getItem('mk-dashboard-theme');if(t){document.documentElement.setAttribute('data-theme',t);}else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();</script>
 <style>${CSS}</style>
 </head>
@@ -1147,7 +1159,7 @@ ${logoHtml(assetsDir)}
 <div class="header-text">
 <h1>${escapeHtml(repo.fullName)}</h1>
 ${description}
-<p class="meta">Default branch: ${escapeHtml(repo.defaultBranch)} &middot; Open issues: ${repo.openIssues} &middot; Generated ${escapeHtml(generatedAt)}</p>
+<p class="meta">Default branch: ${escapeHtml(repo.defaultBranch)}. Open issues: ${repo.openIssues}. Generated ${escapeHtml(generatedAt)}</p>
 </div>
 <button type="button" class="btn" id="theme-toggle" aria-label="Toggle dark mode">Dark mode</button>
 </header>
@@ -1186,7 +1198,7 @@ ${prsSection(assetsDir, data.recentMergedPRs)}
 ${activitySection(assetsDir, data.recentMergedPRs, data.reviewers, data.labels)}
 </div>
 </main>
-<footer>Generated by maintainer-kit v${escapeHtml(version)} &middot; ${escapeHtml(generatedAt)}</footer>
+<footer>Generated by maintainer-kit v${escapeHtml(version)} on ${escapeHtml(generatedAt)}</footer>
 <script>window.__dashboardData = ${jsonForScript(payload)};</script>
 <script>${DASHBOARD_JS}</script>
 </body>
