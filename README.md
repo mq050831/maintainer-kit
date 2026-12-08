@@ -1,13 +1,68 @@
-# maintainer-kit
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="maintainer-kit logo" width="120" height="120">
+</p>
 
-[![CI](https://img.shields.io/github/actions/workflow/status/mq050831/maintainer-kit/maintainer.yml?branch=main)](https://github.com/mq050831/maintainer-kit/actions/workflows/maintainer.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/Node-%3E%3D%2022-brightgreen.svg)](https://nodejs.org/)
+<h1 align="center">maintainer-kit</h1>
 
-A small, dependency-free CLI that automates the jobs open-source
-maintainers repeat every week: reviewing pull requests, triaging issues,
-writing release notes, auditing dependencies, spotting stale work, and
-thanking contributors.
+<p align="center">
+  <a href="https://github.com/mq050831/maintainer-kit/actions/workflows/maintainer.yml"><img src="https://img.shields.io/github/actions/workflow/status/mq050831/maintainer-kit/maintainer.yml?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D%2022-brightgreen.svg" alt="Node.js >= 22"></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/banner.png" alt="maintainer-kit — a robot squirrel maintainer with its review queue" width="100%">
+</p>
+
+<p align="center"><strong>A small, dependency-free CLI that automates the jobs open-source maintainers repeat every week.</strong></p>
+
+## Quick start
+
+Requires Node.js 22 or later.
+
+```sh
+git clone https://github.com/mq050831/maintainer-kit.git
+cd maintainer-kit
+npm install
+npm run build
+npm link   # or run: node dist/cli.js <command>
+```
+
+Try it in 30 seconds, no token and no network:
+
+```sh
+maintainer-kit demo health
+```
+
+Demo mode runs every read-only command against built-in fixture data, so
+you can see the tool work before pointing it at a real repo.
+
+## Features
+
+| | Feature | What it does | Commands |
+| --- | --- | --- | --- |
+| <img src="docs/assets/icons/review.svg" width="24" height="24" alt="Review"> | **Review** | Summarize a PR diff: risk areas, test gaps, breaking changes, a verdict, and suggested reviewers. | `pr-review`, `review-queue` |
+| <img src="docs/assets/icons/triage.svg" width="24" height="24" alt="Triage"> | **Triage** | Label and prioritize open issues by keyword severity, flag near-duplicates, and surface good first issues. | `triage`, `first-issue`, `stale` |
+| <img src="docs/assets/icons/release.svg" width="24" height="24" alt="Releases"> | **Releases** | Grouped release notes with contributors and breaking changes, changelog output, and GitHub releases. | `release-notes`, `release` |
+| <img src="docs/assets/icons/health.svg" width="24" height="24" alt="Health"> | **Health** | A 0–100 repo health scorecard across documentation, automation, responsiveness, and community, plus dependency audits. | `health`, `audit`, `doctor`, `weekly` |
+| <img src="docs/assets/icons/achievements.svg" width="24" height="24" alt="Achievements"> | **Achievements** | Contributor badges, a ranked leaderboard with tiers, and a daily encouragement line. | `achievements`, `leaderboard`, `motivate`, `contributors` |
+| <img src="docs/assets/icons/dashboard.svg" width="24" height="24" alt="Dashboard"> | **Dashboard** | A self-contained static HTML dashboard — health gauge, contributor chart, stale items, recent merged PRs — with no external requests. | `dashboard`, `demo` |
+
+Brand assets and palette: see [docs/design.md](docs/design.md).
+
+## Dashboard
+
+<p align="center">
+  <img src="docs/assets/dashboard-screenshot.png" alt="maintainer-kit dashboard: health gauge, contributor chart, stale items, and recent merged PRs" width="800">
+</p>
+
+The `dashboard` command renders a self-contained static HTML page with
+inline CSS/JS only — no external requests, so it works from a file or any
+static host.
+
+```sh
+maintainer-kit dashboard mq050831/maintainer-kit --out dashboard.html
+```
 
 ## Why this exists
 
@@ -69,21 +124,9 @@ optional `.maintainerkit.json` config file.
 - Offline demo mode (`demo`) — try every read-only command with no network and no token
 - 428 tests, all passing offline
 
-## Install
-
-Requires Node.js 22 or later.
-
-```sh
-git clone https://github.com/mq050831/maintainer-kit.git
-cd maintainer-kit
-npm install
-npm run build
-npm link   # or run: node dist/cli.js <command>
-```
-
 ## Usage
 
-Try it in 30 seconds, no token and no network:
+Demo mode runs every read-only command against fixture data:
 
 ```sh
 maintainer-kit demo health

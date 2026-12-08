@@ -9,6 +9,8 @@ good-first-issue ranking.
 - [Command reference](commands.md) — every command, flag, and output format.
 - [Configuration](configuration.md) — the optional `.maintainerkit.json`
   file: risk paths, triage labels, stale thresholds, generated files.
+- [Design](design.md) — brand palette, logo and icon usage; the rule
+  that the dashboard and README share the same palette.
 
 ## Quick start
 
