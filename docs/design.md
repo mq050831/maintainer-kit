@@ -11,7 +11,7 @@ and these assets — do not invent a new palette.
 | --- | --- | --- |
 | Primary teal | `#14b8a6` | Main brand color: logo head, links, highlights, dashboard accents |
 | Accent amber | `#f59e0b` | Secondary accent: logo ears/eyes/nose, warnings, callouts |
-| Navy | `#0f172a` | Dark background (banner, dashboard) and dark text on light surfaces |
+| Deep navy | `#0f172a` | Dark background (banner, dashboard) and dark text on light surfaces |
 | Slate | `#64748b` | Muted text and secondary labels |
 | Light background | `#f8fafc` | Light page background |
 | Light teal | `#5eead4` | Bright highlight for small details (whiskers, glows, hover states) |
@@ -20,48 +20,73 @@ The palette comes from the hero banner (`docs/assets/banner.png`): a
 dark navy background with a teal robot squirrel, amber ears and wrench,
 and light-teal glow details.
 
-## Logo
+## PNG asset inventory
 
-`docs/assets/logo.svg` — a hand-drawn inline SVG, `viewBox 0 0 128 128`,
-transparent background. A geometric squirrel head in primary teal, with
-amber inner ears and eyes, a hex-nut nose in amber (the maintainer's
-tool, in the squirrel's face), and light-teal whiskers. Navy is used
-only for the pupils, so the mark stays readable on both dark and light
-backgrounds.
+All brand assets are PNG files under `docs/assets/`. There are no SVG
+assets anywhere in the project — see the No-SVG rule below.
 
-Usage:
-
-- README hero: centered, `width="120"`.
-- It reads cleanly at 48 px and 128 px; below 48 px prefer the banner
-  or a text wordmark instead.
-- Do not recolor, stretch, or add a background box. The mark is the
-  whole logo — there is no separate wordmark file.
-
-## Icons
-
-`docs/assets/icons/` — six line-style SVG icons, one per feature group:
-
-| File | Feature group |
+| Path | Purpose |
 | --- | --- |
-| `review.svg` | Review — magnifier with a check mark |
-| `triage.svg` | Triage — inbox with a tag |
-| `release.svg` | Releases — version tag |
-| `health.svg` | Health — heart with a pulse line |
-| `achievements.svg` | Achievements — trophy |
-| `dashboard.svg` | Dashboard — grid layout |
+| `docs/assets/logo.png` | The logo: a geometric squirrel head in primary teal, with amber inner ears and eyes, a hex-nut nose in amber (the maintainer's tool, in the squirrel's face), and light-teal whiskers. Navy is used only for the pupils, so the mark stays readable on both dark and light backgrounds. README hero, centered, displayed at 120 px. It reads cleanly at 48 px and 128 px; below 48 px prefer the banner or a text wordmark instead. Do not recolor, stretch, or add a background box. The mark is the whole logo — there is no separate wordmark file. |
+| `docs/assets/banner.png` | The hero banner: a dark-navy scene with a teal robot squirrel maintainer and its review queue. README hero, full width, directly under the badge row. |
+| `docs/assets/icons/review.png` | Review feature icon — magnifier with a check mark. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/triage.png` | Triage feature icon — inbox with a tag. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/release.png` | Releases feature icon — version tag. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/health.png` | Health feature icon — heart with a pulse line. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/achievements.png` | Achievements feature icon — trophy. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/dashboard.png` | Dashboard feature icon — grid layout. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/contributors.png` | Contributors icon — three people with an amber star. Dashboard "Top contributors" section. |
+| `docs/assets/icons/activity.png` | Activity icon — rising pulse line with amber dots. Dashboard activity timeline. |
+| `docs/assets/icons/labels.png` | Labels icon — tag with an amber ring. Dashboard label distribution. |
+| `docs/assets/icons/reviewers.png` | Reviewers icon — three people avatars. Dashboard "Top reviewers" section. |
+| `docs/assets/icons/stale.png` | Stale icon — clock and hourglass. Dashboard stale items. |
+| `docs/assets/icons/prs.png` | Pull-requests icon — branch lines merging at an amber node. Dashboard merged PRs. |
+| `docs/assets/icons-embed/` | Small (48 px logo 96 px) downscaled copies of the logo and icons, used only for base64 embedding in the generated dashboard HTML so the file stays small. Regenerate from the 256 px originals if an icon changes. |
+| `docs/assets/dashboard-screenshot-light.png` | Reference screenshot of a live dashboard (light theme): health gauge, contributor chart, stale items, and recent merged PRs. README "Dashboard preview" gallery. |
+| `docs/assets/dashboard-screenshot-dark.png` | Reference screenshot of a live dashboard (dark theme): same content as the light screenshot. README "Dashboard preview" gallery. |
 
-All icons share the same construction so they read as a set:
+The six feature icons share one visual language so they read as a set:
+same line style, same teal/amber palette, same proportions. Do not use
+emoji as icons in the hero or features sections — the PNG icons are the
+visual language there.
 
-- `viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`,
-  `stroke-width="2"`, round caps and joins.
-- `currentColor` stroke, so they inherit the surrounding text color —
-  never hard-code a color inside an icon.
-- Each file has a `<title>` describing the icon.
+## No-SVG rule
 
-In the README features table they are embedded with explicit
-`<img width="24" height="24">` tags so they render inline on GitHub.
-Do not use emoji as icons in the hero or features sections — the SVG
-icons are the visual language there.
+**No SVG anywhere in maintainer-kit.** No `.svg` files in the repo, no
+inline `<svg>` markup in the README or in the dashboard HTML, no SVG
+logo, and no SVG icons.
+
+Reason: the user explicitly rejects SVG for this project and wants the
+visual identity in PNG only. This is a preference, not a technical
+limitation — it applies even where SVG would be the conventional
+choice (logo, icons, the dashboard gauge).
+
+What this means in practice:
+
+- The README references PNG files only. The old shields.io badge
+  images were SVG, so the badge row is plain text links instead.
+- The dashboard (`src/dashboard.ts`) renders its gauge, chart, and
+  section icons without SVG: the contributor and label charts are
+  canvas, the gauge is a CSS conic-gradient, and section icons are
+  PNG files embedded as base64 data URIs. The dashboard rework that
+  removed the remaining inline SVG is complete; this document states
+  the rule it satisfies.
+- New assets are added as PNG. If a tool only exports SVG, convert it
+  to PNG before committing.
+- Do not reintroduce SVG to "fix" a rendering quirk — fix the PNG or
+  the CSS instead.
+
+### Enforcement
+
+- `src/no-svg.test.ts` fails the suite if `README.md` contains `.svg`
+  or `<svg`, if any local image path referenced by the README does not
+  exist in the repo, or if any `.svg` file exists anywhere under
+  `docs/assets/`.
+- The same test asserts the README references every expected PNG brand
+  asset (logo, banner, the six feature icons, both dashboard
+  screenshots) and that each of those files exists.
+- Run `npm test` before pushing; a red no-SVG test means an SVG
+  reference slipped back in.
 
 ## Rule: dashboard and README share the palette
 
@@ -125,37 +150,39 @@ same in both themes.
 
 ### Header and logo mark
 
-The header is the inline SVG logo mark (48 px) next to the repo name,
-description, and meta line (default branch, open issues, generation
-time). The mark is a simplified inline variant of `logo.svg` for the
-dashboard only: amber ears on a teal head with navy eyes, an amber
-wrench across the lower-right corner, on a dark-navy rounded square
-with a thin slate outline so the badge stays visible on dark
-backgrounds. It is drawn inline in the HTML, not loaded from a file.
+The header shows the repo name, description, and meta line (default
+branch, open issues, generation time) next to the logo mark. The mark
+is `docs/assets/logo.png` itself, embedded as a base64 data URI (small
+copy in `docs/assets/icons-embed/logo.png`), on a gradient navy-to-teal
+header. The header also holds the theme-toggle button.
 
 ### Section icons
 
-Every section heading carries an inline SVG icon (24×24, stroke 2,
-round caps and joins, `stroke="currentColor"`, teal via CSS), built to
-the same construction rules as `docs/assets/icons/`:
+Every section heading carries a PNG icon embedded as a base64 data
+URI (small copies in `docs/assets/icons-embed/`, generated from the
+256 px originals in `docs/assets/icons/`). No SVG, no external files:
 
-| Section | Icon |
+| Section | Icon file |
 | --- | --- |
-| Health score | Gauge with a needle |
-| Top contributors | Two people |
-| Stale items | Clock |
-| Recent merged PRs | Git merge |
-| Dependency audit | Shield with a check |
-| Bus-factor callout | Warning triangle |
+| Health score | `icons/health.png` |
+| Top contributors | `icons/contributors.png` |
+| Stale items | `icons/stale.png` |
+| Recent merged PRs | `icons/prs.png` |
+| Dependency audit | `icons/health.png` |
+| Activity timeline | `icons/activity.png` |
+| Top reviewers | `icons/reviewers.png` |
+| Label distribution | `icons/labels.png` |
+| Achievements preview | `icons/achievements.png` |
+| Quick actions | `icons/dashboard.png` |
 
-No emoji anywhere in the dashboard output — the warning callout that
-used to be `⚠️` is now the warning-triangle icon.
+If an icon file is missing at generation time, the dashboard falls
+back to a plain CSS letter tile — never to SVG. No emoji anywhere in
+the dashboard output.
 
 ### Gauge and chart
 
-- Health gauge: SVG arc, track in `var(--border)`; the arc is teal
-  (`--accent`) at 80+, amber (`--amber`) at 50–79, red (`--bad`)
-  below 50.
+- Health gauge: a CSS `conic-gradient` disc, teal (`--accent`) at
+  80+, amber (`--amber`) at 50–79, red (`--bad`) below 50.
 - Contributors chart: canvas bars in teal, amber for the top
   contributor; the chart JS reads the colours from the CSS variables
   (`getComputedStyle`) so the bars follow the active light/dark theme.
@@ -165,7 +192,6 @@ used to be `⚠️` is now the warning-triangle icon.
 
 The footer reads `Generated by maintainer-kit v<version> · <timestamp>`;
 the version is read from `package.json` at render time, never
-hardcoded. Reference screenshots of a live dashboard
-(`facebook/react`, rendered as `react/react` after the repo moved
-orgs) are `docs/assets/dashboard-screenshot.png` (light) and
+hardcoded. Reference screenshots of a live dashboard are
+`docs/assets/dashboard-screenshot-light.png` (light) and
 `docs/assets/dashboard-screenshot-dark.png` (dark).

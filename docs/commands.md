@@ -327,14 +327,20 @@ fails before doing any work. `--dry-run` wins over `--apply`, so
 ## `dashboard <owner/repo> [--out <file>] [--audit] [--json]`
 
 Generate a self-contained static HTML dashboard for a repo: health score
-gauge, top-contributors bar chart (canvas, inline JS), stale items, recent
-merged PRs, and — with `--audit` — the local checkout's dependency audit.
-The HTML has inline CSS/JS only and loads no external resources, so it
-opens from disk. It follows the brand palette in `docs/design.md`
-(navy/teal/amber, dot-grid background, card sections, inline SVG icons,
-no emoji) with a dark theme via `prefers-color-scheme`; the footer shows
-the maintainer-kit version and generation time. Reference screenshots:
-`docs/assets/dashboard-screenshot.png` (light) and
+gauge (CSS conic-gradient), top-contributors bar chart (canvas, inline
+JS), stale items, recent merged PRs, activity timeline, top reviewers,
+label distribution, achievements preview, a quick-actions card, and —
+with `--audit` — the local checkout's dependency audit. The HTML has
+inline CSS/JS only and loads no external resources, so it opens from
+disk. It follows the brand palette in `docs/design.md` (navy/teal/amber,
+dot-grid background, card sections, embedded PNG icons, no emoji, no
+SVG). The page is interactive: a theme toggle (light/dark), view tabs
+(Overview / Contributors / Stale / PRs / Activity), stale-list filters
+(All / Issues / PRs), contributor sorting (commits / PRs / score),
+per-card collapse buttons, export-to-JSON, print, and copy-summary
+buttons. The footer shows the maintainer-kit version and generation
+time. Reference screenshots:
+`docs/assets/dashboard-screenshot-light.png` (light) and
 `docs/assets/dashboard-screenshot-dark.png` (dark). Without `--out` it
 prints to stdout; `--json` prints the dashboard data object instead of
 HTML. The merged-PRs diff column shows `—` when the list endpoint did

@@ -1,13 +1,14 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="maintainer-kit logo" width="120" height="120">
+  <img src="docs/assets/logo.png" alt="maintainer-kit logo" width="120" height="120">
 </p>
 
 <h1 align="center">maintainer-kit</h1>
 
 <p align="center">
-  <a href="https://github.com/mq050831/maintainer-kit/actions/workflows/maintainer.yml"><img src="https://img.shields.io/github/actions/workflow/status/mq050831/maintainer-kit/maintainer.yml?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node-%3E%3D%2022-brightgreen.svg" alt="Node.js >= 22"></a>
+  <a href="https://github.com/mq050831/maintainer-kit/actions/workflows/maintainer.yml">CI</a> ·
+  <a href="LICENSE">License: MIT</a> ·
+  <a href="https://nodejs.org/">Node.js ≥ 22</a> ·
+  <a href="https://github.com/mq050831/maintainer-kit">GitHub</a>
 </p>
 
 <p align="center">
@@ -28,41 +29,144 @@ npm run build
 npm link   # or run: node dist/cli.js <command>
 ```
 
-Try it in 30 seconds, no token and no network:
+Try it in 30 seconds — no token, no network:
 
 ```sh
 maintainer-kit demo health
 ```
 
 Demo mode runs every read-only command against built-in fixture data, so
-you can see the tool work before pointing it at a real repo.
+you can see the tool work before pointing it at a real repo. Real output:
 
-## Features
+```text
+# Repo health — demo/maintainer-kit
+
+**Overall score: 85/100**
+
+| Area | Score | Notes |
+| --- | ---: | --- |
+| documentation | 25/25 | README present (+10). License present (MIT) (+8). CONTRIBUTING guide present (+4). Code of conduct present (+3). |
+| automation | 25/25 | 2 CI workflows found (+12). Issue templates present (+7). Pull request template present (+6). |
+| responsiveness | 14/25 | Median first response 6h (<= 24h) (+12). 2 of 7 open items stale (29%) (+2). |
+| community | 21/25 | 92% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
+```
+
+## Feature showcase
 
 | | Feature | What it does | Commands |
 | --- | --- | --- | --- |
-| <img src="docs/assets/icons/review.svg" width="24" height="24" alt="Review"> | **Review** | Summarize a PR diff: risk areas, test gaps, breaking changes, a verdict, and suggested reviewers. | `pr-review`, `review-queue` |
-| <img src="docs/assets/icons/triage.svg" width="24" height="24" alt="Triage"> | **Triage** | Label and prioritize open issues by keyword severity, flag near-duplicates, and surface good first issues. | `triage`, `first-issue`, `stale` |
-| <img src="docs/assets/icons/release.svg" width="24" height="24" alt="Releases"> | **Releases** | Grouped release notes with contributors and breaking changes, changelog output, and GitHub releases. | `release-notes`, `release` |
-| <img src="docs/assets/icons/health.svg" width="24" height="24" alt="Health"> | **Health** | A 0–100 repo health scorecard across documentation, automation, responsiveness, and community, plus dependency audits. | `health`, `audit`, `doctor`, `weekly` |
-| <img src="docs/assets/icons/achievements.svg" width="24" height="24" alt="Achievements"> | **Achievements** | Contributor badges, a ranked leaderboard with tiers, and a daily encouragement line. | `achievements`, `leaderboard`, `motivate`, `contributors` |
-| <img src="docs/assets/icons/dashboard.svg" width="24" height="24" alt="Dashboard"> | **Dashboard** | A self-contained static HTML dashboard — health gauge, contributor chart, stale items, recent merged PRs — with no external requests. | `dashboard`, `demo` |
+| <img src="docs/assets/icons/review.png" width="48" height="48" alt="Review"> | **Review** | Summarize a PR diff: risk areas, test gaps, breaking changes, a verdict, and suggested reviewers. | `pr-review`, `review-queue` |
+| <img src="docs/assets/icons/triage.png" width="48" height="48" alt="Triage"> | **Triage** | Label and prioritize open issues by keyword severity, flag near-duplicates, and surface good first issues. | `triage`, `first-issue`, `stale` |
+| <img src="docs/assets/icons/release.png" width="48" height="48" alt="Releases"> | **Releases** | Grouped release notes with contributors and breaking changes, changelog output, and GitHub releases. | `release-notes`, `release` |
+| <img src="docs/assets/icons/health.png" width="48" height="48" alt="Health"> | **Health** | A 0–100 repo health scorecard across documentation, automation, responsiveness, and community, plus dependency audits. | `health`, `audit`, `doctor`, `weekly` |
+| <img src="docs/assets/icons/achievements.png" width="48" height="48" alt="Achievements"> | **Achievements** | Contributor badges, a ranked leaderboard with tiers, and a daily encouragement line. | `achievements`, `leaderboard`, `motivate`, `contributors` |
+| <img src="docs/assets/icons/dashboard.png" width="48" height="48" alt="Dashboard"> | **Dashboard** | A self-contained static HTML dashboard — health gauge, contributor chart, stale items, recent merged PRs — with no external requests. | `dashboard`, `demo` |
 
 Brand assets and palette: see [docs/design.md](docs/design.md).
 
-## Dashboard
-
-<p align="center">
-  <img src="docs/assets/dashboard-screenshot.png" alt="maintainer-kit dashboard: health gauge, contributor chart, stale items, and recent merged PRs" width="800">
-</p>
+## Dashboard preview
 
 The `dashboard` command renders a self-contained static HTML page with
-inline CSS/JS only — no external requests, so it works from a file or any
-static host.
+inline CSS/JS only — no external requests, so it opens from disk or any
+static host. It shows a health-score gauge, a contributor bar chart,
+stale issues and PRs, recent merged PRs, an activity timeline, top
+reviewers, label distribution, an achievements preview, a quick-actions
+card, and — with `--audit` — the local checkout's dependency audit.
+The page is interactive: a theme toggle (light/dark), view tabs
+(Overview / Contributors / Stale / PRs / Activity), stale-list filters,
+contributor sorting, per-card collapse buttons, and Export JSON, Print,
+and Copy summary buttons. The footer records the maintainer-kit version
+and the time the dashboard was generated.
+
+| Light theme | Dark theme |
+| --- | --- |
+| <img src="docs/assets/dashboard-screenshot-light.png" alt="maintainer-kit dashboard in the light theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> | <img src="docs/assets/dashboard-screenshot-dark.png" alt="maintainer-kit dashboard in the dark theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> |
+| Light theme — navy text on a light background, teal accents | Dark theme — light text on deep navy, same teal and amber accents |
 
 ```sh
 maintainer-kit dashboard mq050831/maintainer-kit --out dashboard.html
 ```
+
+## maintainer-kit vs the alternatives
+
+| Task | By hand / in the GitHub UI | With maintainer-kit |
+| --- | --- | --- |
+| Review a PR | Read the whole diff, check test coverage yourself, guess who should review it | One command: risk areas, test gaps, breaking changes, a verdict, and suggested reviewers from recent committers on the touched files |
+| Triage new issues | Open each issue, decide labels and priority, spot duplicates by memory | Keyword rules label and prioritize in one pass, near-duplicates flagged, dry run first so nothing is written until you say so |
+| Write release notes | Collect merged PRs, group them, credit contributors, remember breaking changes | Grouped notes with contributors and first-time callouts, plus a changelog section you can prepend to `CHANGELOG.md` |
+| Judge repo health | Eyeball the README, CI setup, and stale queue across several pages | A 0–100 scorecard across documentation, automation, responsiveness, and community, with the raw signals printed underneath |
+| See the week at a glance | Assemble status from the issues page, the PR page, and commit history | `weekly` prints one digest; `dashboard` writes one static HTML page you can open or host anywhere |
+| Try before installing | Clone a tool, find a token, point it at a repo | `maintainer-kit demo <command>` runs offline on fixture data — no token, no network |
+
+No other tool is named or rated here: the comparison is against doing
+the same jobs manually in the GitHub UI, which is the baseline every
+maintainer already knows.
+
+## FAQ
+
+**Do I need a GitHub token?**
+No, for public repos — reads of public data work unauthenticated. You
+need a token for private repos, and for anything that writes back:
+`pr-review --comment`, `triage --apply`, `release --apply`, and
+`labels --apply` (repo scope). `doctor` checks your token and reports
+its remaining rate limit.
+
+**Does it work offline?**
+`demo` mode is fully offline: every read-only command runs on built-in
+fixture data with no network and no token. Live commands call the
+GitHub API, so they need network. `audit` is the mixed case: the
+license scan of `node_modules` is fully local, but `npm audit` and
+`npm outdated` query the npm registry — if the registry is
+unreachable, the report warns that the counts are incomplete instead
+of reporting zero.
+
+**Does it work on private repos?**
+Yes, with a `GITHUB_TOKEN` that has repo scope. The commands are the
+same; only the token changes.
+
+**How much does it cost?**
+Nothing. maintainer-kit is MIT-licensed, has zero runtime
+dependencies, and makes no paid API calls. The only cost is your own
+GitHub API rate limit, which `doctor` reports.
+
+**How are the scores computed?**
+Everything is rule-based and printed in the output, so you can check
+it. The health scorecard is four areas worth 25 points each:
+documentation (README +10, license +8, CONTRIBUTING +4, code of
+conduct +3), automation (CI workflows, issue and PR templates),
+responsiveness (median time to first response, stale share), and
+community (closure rate, bus factor). Leaderboard points are
+commits × 1 + merged PRs × 5 + reviews × 2. The review queue ranks
+open PRs by age, wait time, size, review state, and check status.
+There is no hidden model and no hidden heuristic.
+
+**Does it change anything on GitHub by default?**
+No. Every command is read-only unless you opt in. Only these write,
+and only when asked: `triage --apply` (labels),
+`pr-review --comment` (PR comment),
+`triage --close-duplicates --apply` (close duplicates),
+`release --apply` (creates a GitHub release),
+`release-notes --write <file>` (CHANGELOG),
+`labels --apply` (create/update repo labels),
+`config init` (writes `.maintainerkit.json`),
+`dashboard --out` / `demo dashboard --out` (write an HTML file).
+All writes need a token.
+
+## Who is it for
+
+- **Solo maintainer** — the morning queue (new PRs, issues to label,
+  a release to write, dependencies to audit) becomes a few commands
+  you run before coffee, with a dry run before anything is written.
+- **Small team** — `review-queue` ranks what needs a human first,
+  `health` and `weekly` give the whole team one shared picture of the
+  repo, and `labels sync` keeps everyone's labels consistent.
+- **Open-source project** — `first-issue` ranks approachable issues
+  for newcomers, `achievements` and `leaderboard` recognize
+  contributors, and `release-notes` credits first-time contributors
+  by name.
+- **New contributor** — `demo` mode lets you explore every command
+  offline with no token, and `doctor` tells you exactly what is
+  missing from your setup and how to fix it.
 
 ## Why this exists
 
@@ -122,7 +226,8 @@ optional `.maintainerkit.json` config file.
 - Static HTML dashboard (`dashboard`), PR review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
 - Contributor fun: achievements (`achievements`), leaderboard (`leaderboard`), `motivate`, and a daily tip in `--version`
 - Offline demo mode (`demo`) — try every read-only command with no network and no token
-- 438 tests, all passing offline
+- PNG brand assets (logo, banner, feature icons) and light/dark dashboard screenshots
+- 450 tests, all passing offline
 
 ## Usage
 
@@ -304,7 +409,7 @@ Monday. If a command breaks, this repo feels it first.
 ## Tests
 
 ```sh
-npm test   # 438 tests, node:test, no network
+npm test   # 450 tests, node:test, no network
 ```
 
 ## Roadmap
@@ -325,7 +430,7 @@ npm test   # 438 tests, node:test, no network
 - [x] Request timeouts and parallel API calls (max 5 in flight)
 - [x] Static HTML dashboard (`dashboard`), review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
 - [x] Offline demo mode (`demo`), achievements (`achievements`), leaderboard (`leaderboard`), `motivate` and daily tips in `--version`
-- [x] Visual identity: logo, hero banner, SVG icon set, and a redesigned dashboard (light + dark themes)
+- [x] Visual identity: logo, hero banner, PNG icon set, and a redesigned dashboard (light + dark themes)
 - [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects
