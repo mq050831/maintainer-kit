@@ -167,7 +167,7 @@ The report includes:
   `node_modules` is absent, the report says
   "licenses unavailable (run npm install)".
 
-## `stale <owner/repo> [--days-issue <n>] [--days-pr <n>]`
+## `stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply]`
 
 Find open issues and PRs that have gone quiet: no update for
 `staleDaysIssue` days (issues) or `staleDaysPR` days (PRs), from
@@ -179,9 +179,22 @@ sorted most-stale first.
 maintainer-kit stale mq050831/maintainer-kit
 maintainer-kit stale mq050831/maintainer-kit --json
 maintainer-kit stale mq050831/maintainer-kit --days-issue 90 --days-pr 30
+maintainer-kit stale mq050831/maintainer-kit --close            # dry run: lists what would close
+maintainer-kit stale mq050831/maintainer-kit --close --apply    # actually close them (needs a token)
 ```
 
 Read-only: it prints a report and never writes to the repo.
+
+`--close` adds closing to the report. Dry run is the default: it lists
+exactly which stale issues and PRs would be closed and why (days stale
+and the threshold each one crossed), and closes nothing. Only
+`--close --apply` actually closes them — each one gets a short comment
+("Closing as stale: no update in N days (threshold: M days)") and is
+then closed via the GitHub API. `--close --apply` needs a token with
+repo scope and fails before doing any work without one; `--dry-run`
+wins over `--apply`, so `--close --apply --dry-run` is a safe preview.
+With `--json`, the output gains a `close` object (`applied: false` with
+`wouldClose`, or `applied: true` with `closed`).
 
 ## `contributors <owner/repo> [--since <date>]`
 
@@ -462,3 +475,106 @@ maintainer-kit --version
 # maintainer-kit 0.2.0
 # Tip: Write release notes for the person upgrading at midnight, not for the git log.
 ```
+
+## `trends <owner/repo> [--weeks <n>] [--json]`
+
+Activity trends over time: commits, PRs opened, and issues opened per
+week over the last N weeks (default 8, max 52), rendered as plain-text
+bar charts — one chart per metric, oldest week first. Weeks are counted
+back from today, so the last week is the current (partial) week.
+
+```sh
+maintainer-kit trends facebook/react
+maintainer-kit trends mq050831/maintainer-kit --weeks 4
+maintainer-kit trends facebook/react --json
+```
+
+`--weeks` takes a positive integer (1–52). Read-only. Commits come
+from the latest 300 and issues/PRs from the 500 newest, so on very
+active repos the counts are lower bounds and the report says so
+instead of pretending the numbers are exact. An empty repo prints
+all-zero charts, not an error.
+
+## `compare <owner/repo> <owner/repo> [--json]`
+
+Side-by-side health comparison of two repos: health score (with the
+four area scores), open issues/PRs, stale counts, top contributor and
+top contributor share, median first response, license, and CI
+workflows, printed as one table, plus the higher health score and an
+audit summary. It reuses the `health`, `stale`, and `contributors`
+logic, so the numbers match those commands.
+
+```sh
+maintainer-kit compare facebook/react microsoft/vscode
+maintainer-kit compare facebook/react microsoft/vscode --json
+```
+
+Both arguments must be `owner/repo` (a GitHub URL works too), and they
+must be two different repos — passing the same repo twice is an error.
+Read-only. The audit summary is the hygiene signals the health check
+already gathers (license, README, CI workflows); a full dependency
+audit needs a local checkout, so run `maintainer-kit audit` in each
+repo's checkout for that.
+
+## `deps [--dir <path>] [--json]`
+
+Dependency freshness for the local project: direct dependencies and
+devDependencies from `package.json`, current versions from
+`package-lock.json` (or `node_modules` when there is no lock file),
+and wanted/latest versions from the npm registry. Only direct
+dependencies are listed; transitive ones are out of scope.
+
+```sh
+maintainer-kit deps
+maintainer-kit deps --dir ../some-other-project --json
+```
+
+The report includes:
+
+- **Freshness score 0–100** — up-to-date dependencies score 100,
+  minor-behind 60, major-behind 20, averaged over dependencies whose
+  status is known. It is `n/a` when nothing is known (registry
+  unreachable) or there are no direct dependencies.
+- **Outdated table** — current, wanted (highest version satisfying the
+  declared range), and latest for each outdated package, with the
+  update classed as `minor` or `major`.
+- **Registry failure warning** — if the registry cannot be reached, the
+  report says so and that it is incomplete, instead of silently
+  showing everything as up to date (same rule as `audit`). The
+  registry base URL can be overridden with
+  `MAINTAINER_KIT_NPM_REGISTRY` (default: https://registry.npmjs.org).
+
+`--dir` must be an existing directory containing a `package.json`;
+otherwise the command fails with a clear error. Read-only: it prints
+a report and never writes to the project.
+
+## `insights <owner/repo> [--since <ISO date>] [--json]`
+
+Maintainer insights for a repo, from commit history: bus factor,
+contributor concentration, single-maintainer risk, and first-time vs
+returning contributors in a window.
+
+```sh
+maintainer-kit insights facebook/react
+maintainer-kit insights facebook/react --since 2026-11-01
+maintainer-kit insights facebook/react --json
+```
+
+The report includes:
+
+- **Bus factor** — the smallest number of top contributors whose
+  commits together make up at least half of all commits: how many
+  people the project cannot afford to lose at once.
+- **Concentration** — top contributor share and top-3 share.
+- **Single-maintainer risk** — `none` / `moderate` (top share ≥ 35%) /
+  `high` (≥ 50%) / `critical` (≥ 80%). At `high` or `critical` the
+  report carries a plain-language warning naming the contributor.
+- **First-time vs returning** — contributors whose first commit (in
+  the analysed history) falls inside the window count as first-time,
+  the rest as returning. `--since` sets the window start (ISO date);
+  without it, the last 90 days are used.
+
+The analysis covers the latest 300 commits (the `listCommits` cap),
+so on very active repos the counts are lower bounds and the report
+says so — a contributor whose earlier commits fell outside that
+window can look first-time. Read-only.

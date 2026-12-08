@@ -1,5 +1,6 @@
 // Static HTML dashboard for a repo: health score, contributors, stale
-// items, recent merged PRs, activity, and the dependency audit in one file.
+// items, recent merged PRs, activity, weekly trends, and the dependency
+// audit in one file.
 //
 // renderDashboard() is pure apart from reading PNG assets and
 // package.json — it makes no network calls. The CLI fetches the inputs
@@ -44,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 import type { ContributorAchievements } from './achievements.js';
 import type { AuditSummary, OutdatedSummary } from './audit.js';
 import type { ContributorSummary } from './contributors.js';
-import type { GhPull } from './github.js';
+import type { GhCommit, GhIssue, GhPull } from './github.js';
 import type { HealthReport } from './health.js';
 import { pointsFor } from './leaderboard.js';
 import type { StaleReport } from './stale.js';
@@ -60,6 +61,24 @@ export interface DashboardRepo {
 export interface ReviewerSummary {
   login: string;
   reviews: number;
+}
+
+/** One week of activity: commits made, PRs merged, issues opened. */
+export interface TrendWeek {
+  /** ISO date (YYYY-MM-DD) of the Monday starting the week. */
+  week: string;
+  commits: number;
+  prs: number;
+  issues: number;
+}
+
+/**
+ * Weekly activity trend. The dashboard renders the Trends section
+ * only when this is present with at least one week — callers that
+ * have no trend data simply omit it and the page is unchanged.
+ */
+export interface TrendData {
+  weeks: TrendWeek[];
 }
 
 export interface LabelCount {
@@ -93,6 +112,9 @@ export interface DashboardData {
   labels?: LabelCount[];
   /** Achievements earned in the window (evaluateAchievements output). */
   achievements?: ContributorAchievements[];
+  /** Weekly activity trend — omitted when the caller has no trend
+   *  data; the Trends section is then hidden, not empty. */
+  trends?: TrendData;
 }
 
 export interface DashboardOptions {
@@ -196,6 +218,7 @@ export const DASHBOARD_ICON_NAMES = [
   'reviewers',
   'dashboard',
   'achievements',
+  'trends',
 ] as const;
 
 type IconName = (typeof DASHBOARD_ICON_NAMES)[number];
@@ -211,6 +234,7 @@ const ICON_FALLBACK: Record<IconName, { bg: string; letter: string }> = {
   reviewers: { bg: '#16a34a', letter: 'R' },
   dashboard: { bg: '#0f172a', letter: 'D' },
   achievements: { bg: '#f59e0b', letter: 'A' },
+  trends: { bg: '#8b5cf6', letter: 'T' },
 };
 
 /** Candidate file names (relative to the assets dir) for one icon. */
@@ -345,6 +369,77 @@ export function contributorRows(
   });
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** The Monday (UTC) starting the week containing `d`. */
+function mondayOf(d: Date): Date {
+  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
+}
+
+/**
+ * Bucket commits (by commit date), merged PRs (by merged_at), and open
+ * issues (by created_at, i.e. issues *opened* that week) into the last
+ * `weeks` calendar weeks ending with the week containing `now`.
+ * Items with an unparseable or out-of-range date are skipped. Pure —
+ * the CLI builds this from data it already fetched, with no extra API
+ * calls and no dependency on any other command.
+ */
+export function buildTrendData(
+  commits: GhCommit[],
+  mergedPRs: GhPull[],
+  issues: GhIssue[],
+  now: Date = new Date(),
+  weeks: number = 8,
+): TrendData {
+  const start = mondayOf(now);
+  start.setUTCDate(start.getUTCDate() - (weeks - 1) * 7);
+  const buckets: TrendWeek[] = [];
+  for (let i = 0; i < weeks; i += 1) {
+    const monday = new Date(start.getTime() + i * 7 * MS_PER_DAY);
+    buckets.push({ week: monday.toISOString().slice(0, 10), commits: 0, prs: 0, issues: 0 });
+  }
+  const indexOf = (dateStr: string | null | undefined): number => {
+    if (!dateStr) return -1;
+    const ms = Date.parse(dateStr);
+    if (Number.isNaN(ms)) return -1;
+    const monday = mondayOf(new Date(ms));
+    const idx = Math.floor((monday.getTime() - start.getTime()) / (7 * MS_PER_DAY));
+    return idx >= 0 && idx < weeks ? idx : -1;
+  };
+  for (const c of commits) {
+    const i = indexOf(c.commit?.author?.date ?? null);
+    if (i >= 0) buckets[i].commits += 1;
+  }
+  for (const pr of mergedPRs) {
+    const i = indexOf(pr.merged_at);
+    if (i >= 0) buckets[i].prs += 1;
+  }
+  for (const issue of issues) {
+    const i = indexOf(issue.created_at);
+    if (i >= 0) buckets[i].issues += 1;
+  }
+  return { weeks: buckets };
+}
+
+/**
+ * Weekly trends chart (canvas, grouped bars). Rendered only when
+ * trend data is present — without it the section is omitted entirely,
+ * so dashboards built from data without trends are unchanged.
+ */
+function trendsSection(assetsDir: string, trends: TrendData | undefined): string {
+  const weeks = trends?.weeks ?? [];
+  if (weeks.length === 0) return '';
+  return `<section class="card" id="card-trends">
+    ${cardHead(assetsDir, 'trends', 'trends', 'Trends')}
+    <div class="card-body">
+    <p class="muted">Weekly commits, merged PRs, and issues opened over the last ${weeks.length} weeks.</p>
+    <div class="trends-legend" aria-hidden="true"><span><span class="legend-dot dot-teal"></span>Commits</span><span><span class="legend-dot dot-amber"></span>Merged PRs</span><span><span class="legend-dot dot-violet"></span>Issues opened</span></div>
+    <canvas id="trends-chart" width="640" height="260" aria-label="Grouped bar chart of weekly commits, merged PRs, and issues opened"></canvas>
+    </div>
+  </section>`;
+}
+
 function contributorsSection(assetsDir: string, contributors: ContributorSummary[], rows: ContributorRow[]): string {
   const top = rows.slice(0, 10);
   const body = top.length === 0
@@ -474,8 +569,13 @@ function quickActionsSection(assetsDir: string, fullName: string): string {
   const cmds = [
     `maintainer-kit health ${slug}`,
     `maintainer-kit stale ${slug}`,
+    `maintainer-kit stale ${slug} --close`,
     `maintainer-kit contributors ${slug}`,
     `maintainer-kit review-queue ${slug}`,
+    `maintainer-kit trends ${slug}`,
+    `maintainer-kit compare ${slug}`,
+    `maintainer-kit deps ${slug}`,
+    `maintainer-kit insights ${slug}`,
     `maintainer-kit dashboard ${slug} --out dashboard.html`,
   ];
   return `<section class="card" id="card-quick-actions">
@@ -699,6 +799,12 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--borde
 .cmd-list { list-style: none; margin: 0; padding: 0; }
 .cmd-list li { padding: 4px 0; }
 .cmd-list code { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.trends-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: var(--space-3); font-size: 13px; color: var(--muted); }
+.trends-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.legend-dot.dot-teal { background: var(--accent); }
+.legend-dot.dot-amber { background: var(--amber); }
+.legend-dot.dot-violet { background: #8b5cf6; }
 @media (max-width: 640px) {
   body { padding: var(--space-4); }
   section.card { padding: var(--space-4); }
@@ -743,6 +849,7 @@ const DASHBOARD_JS = `
     // new theme (function declarations hoist, so this is safe here).
     if (typeof renderContributors === 'function') renderContributors(currentSort);
     if (typeof drawLabels === 'function') drawLabels();
+    if (typeof drawTrends === 'function') drawTrends();
   }
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {
@@ -934,8 +1041,61 @@ const DASHBOARD_JS = `
       return /^[0-9a-fA-F]{6}$/.test(d.color || '') ? '#' + d.color : cssVar('--accent', '#14b8a6');
     });
   }
+  // -- Trends: grouped vertical bars, one group per week (commits /
+  // merged PRs / issues opened). No-op when the page has no trend data.
+  function drawTrends() {
+    var canvas = $('trends-chart');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var weeks = (data.trends && data.trends.weeks) || [];
+    if (!ctx || weeks.length === 0) return;
+    var muted = cssVar('--muted', '#64748b');
+    var colors = [cssVar('--accent', '#14b8a6'), cssVar('--amber', '#f59e0b'), '#8b5cf6'];
+    var keys = ['commits', 'prs', 'issues'];
+    var max = 0;
+    weeks.forEach(function (w) {
+      keys.forEach(function (k) { if (w[k] > max) max = w[k]; });
+    });
+    var pad = { left: 40, right: 12, top: 12, bottom: 28 };
+    var plotW = canvas.width - pad.left - pad.right;
+    var plotH = canvas.height - pad.top - pad.bottom;
+    var groupW = plotW / weeks.length;
+    var barW = Math.max(4, Math.min(18, (groupW - 12) / 3));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = muted;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, pad.top + plotH);
+    ctx.lineTo(pad.left + plotW, pad.top + plotH);
+    ctx.stroke();
+    weeks.forEach(function (w, i) {
+      var gx = pad.left + i * groupW;
+      keys.forEach(function (k, j) {
+        var v = w[k] || 0;
+        var h = max > 0 ? (v / max) * plotH : 0;
+        var x = gx + (groupW - barW * 3 - 4) / 2 + j * (barW + 2);
+        var y = pad.top + plotH - h;
+        ctx.fillStyle = colors[j];
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(x, y, barW, Math.max(h, 0), 3);
+          ctx.fill();
+        } else {
+          ctx.fillRect(x, y, barW, Math.max(h, 0));
+        }
+      });
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(w.week).slice(5), gx + groupW / 2, pad.top + plotH + 14);
+    });
+    ctx.fillStyle = muted;
+    ctx.textAlign = 'left';
+    ctx.fillText(max > 0 ? String(max) : '0', 6, pad.top + 6);
+  }
   renderContributors('commits');
   drawLabels();
+  drawTrends();
 })();
 `;
 
@@ -967,6 +1127,7 @@ export function renderDashboard(data: DashboardData, opts: DashboardOptions = {}
     reviewers: data.reviewers ?? [],
     labels: data.labels ?? [],
     achievements: (data.achievements ?? []).map((c) => ({ login: c.login, badges: c.achievements.map((a) => a.name) })),
+    trends: data.trends ?? null,
     audit: data.audit ? { total: data.audit.total, critical: data.audit.critical, high: data.audit.high } : null,
   };
   const tab = (id: string, name: string, label: string, active: boolean): string =>
@@ -1007,6 +1168,7 @@ ${tab('activity', 'activity', 'Activity', false)}
 <main>
 <div class="panel active" id="panel-overview" role="tabpanel">
 ${healthSection(assetsDir, data.health)}
+${trendsSection(assetsDir, data.trends)}
 ${data.audit && data.outdated ? auditSection(assetsDir, data.audit, data.outdated) : ''}
 ${achievementsSection(assetsDir, data.achievements)}
 ${quickActionsSection(assetsDir, repo.fullName)}

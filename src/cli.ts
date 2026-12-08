@@ -4,7 +4,9 @@
 //   triage        <owner/repo> [--apply] [--close-duplicates]  label + prioritize open issues
 //   release-notes <owner/repo> [--since tag] [--version vX.Y.Z] [--changelog] [--write CHANGELOG.md]
 //   audit         [--dir path]               npm audit + outdated + licenses
-//   stale         <owner/repo>               find untouched issues and PRs
+//   deps          [--dir path]               dependency freshness + score
+//   insights      <owner/repo> [--since date]  bus factor, concentration, maintainer risk
+//   stale         <owner/repo> [--close] [--apply]  find untouched issues and PRs
 //   contributors  <owner/repo> [--since date]  contributor activity summary
 //   health        <owner/repo>               repo health scorecard (0-100)
 //   first-issue   <owner/repo> [--limit n]   most approachable issues for newcomers
@@ -18,6 +20,8 @@
 //   labels [sync] <owner/repo> [--apply]     sync .maintainerkit.json labels to the repo
 //   achievements  <owner/repo> [--since date]  earned contributor badges
 //   leaderboard   <owner/repo> [--since date] [--season n]  ranked contributor board
+//   trends        <owner/repo> [--weeks n]  activity per week (commits, PRs, issues)
+//   compare       <owner/repo> <owner/repo>  side-by-side health comparison
 //   demo [command]                          offline demo of the read-only commands (no network/token)
 //   motivate [--seed n]                     a random encouragement line for maintainers
 //   --version                                print the version and today's maintainer tip
@@ -25,6 +29,7 @@
 // Read-only by default; these write, and only when asked:
 //   triage --apply (set labels), pr-review --comment (post the review),
 //   triage --close-duplicates --apply (close high-confidence duplicates),
+//   stale --close --apply (close stale issues and PRs),
 //   release-notes --write <file> (prepend a CHANGELOG section),
 //   release --apply (create a GitHub release), config init (write a file).
 // Repo config: an optional `.maintainerkit.json` (searched upward from the
@@ -41,6 +46,7 @@ import { findDuplicates, triageIssue, triageToMarkdown } from './triage.js';
 import { groupPulls, notesToChangelog, notesToMarkdown, previousContributorsFromCommits } from './release-notes.js';
 import { auditDirectory, auditToMarkdown } from './audit.js';
 import { findStale, staleToMarkdown } from './stale.js';
+import { closeStaleItems, planStaleClose, staleCloseToMarkdown } from './stale-close.js';
 import { contributorsToMarkdown, summarizeContributors } from './contributors.js';
 import { fetchHealthInputs, healthToMarkdown, scoreHealth } from './health.js';
 import { firstIssuesToMarkdown, rankFirstIssues } from './first-issue.js';
@@ -51,14 +57,18 @@ import { doctorToMarkdown, runDoctorChecks } from './doctor.js';
 import { initConfigFile } from './config-init.js';
 import { weeklyToMarkdown, type WeeklyDigest } from './weekly.js';
 import { buildReleasePlan, createRelease, releasePreviewToMarkdown } from './release.js';
-import { renderDashboard, type DashboardData } from './dashboard.js';
+import { renderDashboard, buildTrendData, type DashboardData } from './dashboard.js';
 import { rankReviewQueue, reviewQueueToMarkdown, type ReviewQueueInput } from './review-queue.js';
 import { milestoneToMarkdown, summarizeMilestone } from './milestone.js';
 import { labelSyncToMarkdown, planLabelSync } from './labels.js';
 import { demoData, demoHelp, DEMO_COMMANDS, DEMO_DATE, DEMO_PR_NUMBER, DEMO_REPO, DEMO_SINCE_TAG, DEMO_VERSION } from './demo.js';
 import { achievementsToMarkdown, evaluateAchievements } from './achievements.js';
 import { buildLeaderboardFromHistory, leaderboardToMarkdown } from './leaderboard.js';
+import { fetchTrends, trendsToMarkdown, DEFAULT_WEEKS, MAX_WEEKS } from './trends.js';
+import { compareRepos, compareToMarkdown } from './compare.js';
 import { randomMotivation, tipForDay } from './motivate.js';
+import { auditDeps, depsToMarkdown } from './deps.js';
+import { analyzeInsights, insightsToMarkdown } from './insights.js';
 
 const USAGE = `maintainer-kit — maintainer automation for open-source projects
 
@@ -68,7 +78,9 @@ Usage:
   maintainer-kit triage <owner/repo> [--apply] [--dry-run] [--close-duplicates] [--json]
   maintainer-kit release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>] [--json]
   maintainer-kit audit [--dir <path>] [--json]
-  maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]
+  maintainer-kit deps [--dir <path>] [--json]
+  maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]
+  maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]
   maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]
   maintainer-kit health <owner/repo> [--json]
   maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]
@@ -82,6 +94,8 @@ Usage:
   maintainer-kit labels [sync] <owner/repo> [--apply] [--dry-run] [--json]
   maintainer-kit achievements <owner/repo> [--since <ISO date>] [--json]
   maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]
+  maintainer-kit trends <owner/repo> [--weeks <n>] [--json]
+  maintainer-kit compare <owner/repo> <owner/repo> [--json]
   maintainer-kit demo [command] [--json]
   maintainer-kit motivate [--seed <n>] [--json]
   maintainer-kit --version
@@ -89,9 +103,12 @@ Usage:
 Options:
   --token <token>   GitHub token (or GITHUB_TOKEN / GH_TOKEN env). Needed for any write.
   --json            Print machine-readable JSON instead of Markdown.
+  --dir <path>      audit/deps: project directory to inspect (default: current directory).
+  --since <value>   release-notes/release: tag; contributors/achievements/leaderboard/insights: ISO date.
   --apply           triage/labels: actually apply the changes; release: create the release (default is a dry run).
   --dry-run         triage/release/labels: show exactly what would change, without applying. Wins over --apply.
   --close-duplicates  triage: with --apply, close issues that duplicate an older one (score >= 0.8).
+  --close           stale: close the stale issues/PRs (dry run by default; --apply closes them).
   --comment         pr-review: post the review as a PR comment (needs a token).
   --changelog       release-notes: print Keep-a-Changelog output instead of notes.
   --write <file>    release-notes: prepend the changelog section to <file> (needs --version).
@@ -101,6 +118,7 @@ Options:
   --milestone <title>  milestone: report only the milestone with this title.
   --season <days>   leaderboard: rank activity from the last <days> days.
   --seed <n>        motivate: print a reproducible line for this seed instead of a random one.
+  --weeks <n>       trends: weeks of history to show (default ${DEFAULT_WEEKS}, max ${MAX_WEEKS}).
   --limit <n>       first-issue: show only the top <n>; review-queue: rank only the <n> oldest-waiting PRs (default 30).
 
 Environment:
@@ -117,6 +135,7 @@ interface Flags {
   changelog: boolean;
   comment: boolean;
   closeDuplicates: boolean;
+  close: boolean;
   since?: string;
   version?: string;
   dir: string;
@@ -130,6 +149,7 @@ interface Flags {
   milestone?: string;
   season?: number;
   seed?: number;
+  weeks?: number;
 }
 
 /** Read the value after a value flag. Rejects a missing value and refuses
@@ -163,7 +183,7 @@ function flagPositiveInt(args: string[], i: number, flag: string): number {
 }
 
 function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
-  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, comment: false, closeDuplicates: false, dir: '.', force: false, audit: false };
+  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, comment: false, closeDuplicates: false, close: false, dir: '.', force: false, audit: false };
   const rest: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
@@ -174,6 +194,7 @@ function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
     else if (a === '--changelog') flags.changelog = true;
     else if (a === '--comment') flags.comment = true;
     else if (a === '--close-duplicates') flags.closeDuplicates = true;
+    else if (a === '--close') flags.close = true;
     else if (a === '--token') { flags.token = flagValue(args, i, '--token'); i += 1; }
     else if (a === '--since') { flags.since = flagValue(args, i, '--since'); i += 1; }
     else if (a === '--version') { flags.version = flagValue(args, i, '--version'); i += 1; }
@@ -185,6 +206,7 @@ function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
     else if (a === '--milestone') { flags.milestone = flagValue(args, i, '--milestone'); i += 1; }
     else if (a === '--season') { flags.season = flagPositiveInt(args, i, '--season'); i += 1; }
     else if (a === '--seed') { flags.seed = Number(flagValue(args, i, '--seed')); i += 1; }
+    else if (a === '--weeks') { flags.weeks = flagPositiveInt(args, i, '--weeks'); i += 1; }
     else if (a === '--days-issue') { flags.daysIssue = flagDays(args, i, '--days-issue'); i += 1; }
     else if (a === '--days-pr') { flags.daysPR = flagDays(args, i, '--days-pr'); i += 1; }
     else if (a.startsWith('--')) throw new Error(`Unknown flag: ${a}. Run maintainer-kit --help for the full list of commands and flags.`);
@@ -445,13 +467,29 @@ async function cmdAudit(rest: string[], flags: Flags): Promise<void> {
   );
 }
 
+async function cmdDeps(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length > 0) throw new Error(`deps takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit deps [--dir <path>] [--json]`);
+  // Resolve for display and for auditDeps, which validates that the
+  // directory exists, is a directory, and holds a package.json.
+  const dir = resolve(flags.dir);
+  const report = await auditDeps(dir);
+  out(flags, depsToMarkdown(report), report);
+}
+
 async function cmdStale(rest: string[], flags: Flags): Promise<void> {
-  if (rest.length < 1) throw new Error('stale needs <owner/repo> — usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]');
-  if (rest.length > 1) throw new Error(`stale takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--json]`);
+  if (rest.length < 1) throw new Error('stale needs <owner/repo> — usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]');
+  if (rest.length > 1) throw new Error(`stale takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]`);
   const { owner, repo } = parseRepoSlug(rest[0]);
   const config = loadConfig();
   const daysIssue = flags.daysIssue ?? config.staleDaysIssue ?? 30;
   const daysPR = flags.daysPR ?? config.staleDaysPR ?? 14;
+  // --dry-run wins over --apply: a dry run never closes, even if --apply
+  // was also passed. --close without --apply is a dry run by default.
+  const willWrite = flags.close && resolveWriteMode(flags.apply, flags.dryRun);
+  // Fail fast: closing needs a token, before any API work happens.
+  if (willWrite && !tokenFor(flags)) {
+    throw new Error('stale --close --apply needs a GitHub token: pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). Without a token, stale --close runs as a dry run and closes nothing.');
+  }
   const gh = new GitHub(tokenFor(flags));
   const [issues, pulls] = await Promise.all([gh.openIssues(owner, repo), gh.openPulls(owner, repo)]);
   const report = {
@@ -460,7 +498,19 @@ async function cmdStale(rest: string[], flags: Flags): Promise<void> {
     daysIssue,
     daysPR,
   };
-  out(flags, staleToMarkdown(report), report);
+  if (!flags.close) {
+    out(flags, staleToMarkdown(report), report);
+    return;
+  }
+  const plan = planStaleClose(report);
+  if (!willWrite) {
+    const text = `${staleToMarkdown(report)}\n${staleCloseToMarkdown(plan, false)}`;
+    out(flags, text, { ...report, close: { applied: false, wouldClose: plan } });
+    return;
+  }
+  const closed = await closeStaleItems(gh, owner, repo, plan, tokenFor(flags));
+  const text = `${staleToMarkdown(report)}\n${staleCloseToMarkdown(plan, true)}`;
+  out(flags, text, { ...report, close: { applied: true, closed } });
 }
 
 async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
@@ -482,6 +532,22 @@ async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
     window: windowLabel,
     contributors: summary,
   });
+}
+
+async function cmdInsights(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('insights needs <owner/repo> — usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]');
+  if (rest.length > 1) throw new Error(`insights takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  if (flags.since !== undefined && Number.isNaN(Date.parse(flags.since))) {
+    throw new Error(`Invalid --since date: "${flags.since}" — expected an ISO date, e.g. --since 2026-01-01.`);
+  }
+  const gh = new GitHub(tokenFor(flags));
+  // No `since` on the fetch: first-time vs returning needs each
+  // contributor's earliest commit, which a since-filtered list cannot
+  // tell. The analysis itself applies the window (default: last 90 days).
+  const commits = await gh.listCommits(owner, repo);
+  const report = analyzeInsights(commits, { repo: `${owner}/${repo}`, since: flags.since });
+  out(flags, insightsToMarkdown(report), report);
 }
 
 async function cmdHealth(rest: string[], flags: Flags): Promise<void> {
@@ -710,6 +776,7 @@ async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
     reviewers,
     labels,
     achievements: evaluateAchievements(commits, merged, Object.fromEntries(reviewCounts)),
+    trends: buildTrendData(commits, merged, issues),
   };
   if (flags.audit) {
     const dir = resolve('.');
@@ -878,6 +945,38 @@ async function cmdLeaderboard(rest: string[], flags: Flags): Promise<void> {
   out(flags, text, { repo: `${owner}/${repo}`, since: since ?? null, window: windowLabel, leaderboard: board });
 }
 
+async function cmdTrends(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('trends needs <owner/repo> — usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]');
+  if (rest.length > 1) throw new Error(`trends takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit trends <owner/repo> [--weeks <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const weeks = flags.weeks ?? DEFAULT_WEEKS;
+  if (weeks > MAX_WEEKS) {
+    throw new Error(`Invalid value for --weeks: "${weeks}" — expected 1–${MAX_WEEKS}.`);
+  }
+  const gh = new GitHub(tokenFor(flags));
+  const report = await fetchTrends(gh, owner, repo, weeks);
+  out(flags, trendsToMarkdown(report), report);
+}
+
+async function cmdCompare(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 2) throw new Error('compare needs two repos — usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]');
+  if (rest.length > 2) throw new Error(`compare takes exactly two <owner/repo> arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit compare <owner/repo> <owner/repo> [--json]`);
+  const a = parseRepoSlug(rest[0]);
+  const b = parseRepoSlug(rest[1]);
+  // parseRepoSlug also accepts GitHub URLs, so compare the normalized
+  // slugs: the same repo passed as a slug and as a URL is still the same repo.
+  if (`${a.owner}/${a.repo}` === `${b.owner}/${b.repo}`) {
+    throw new Error(`compare needs two different repos — got ${a.owner}/${a.repo} twice.`);
+  }
+  const config = loadConfig();
+  const gh = new GitHub(tokenFor(flags));
+  const report = await compareRepos(gh, a, b, {
+    daysIssue: config.staleDaysIssue ?? 30,
+    daysPR: config.staleDaysPR ?? 14,
+  });
+  out(flags, compareToMarkdown(report), report);
+}
+
 async function cmdMotivate(_rest: string[], flags: Flags): Promise<void> {
   if (_rest.length > 0) throw new Error(`motivate takes no positional arguments — got ${_rest.length} (${_rest.join(' ')}). Usage: maintainer-kit motivate [--seed <n>] [--json]`);
   const line = randomMotivation(flags.seed);
@@ -1027,6 +1126,7 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
       reviewers: [],
       labels,
       achievements: evaluateAchievements(d.commits, d.pulls),
+      trends: buildTrendData(d.commits, d.pulls, d.openIssues, demoNow),
       audit: d.audit,
       outdated: d.outdated,
     };
@@ -1066,6 +1166,8 @@ async function main(): Promise<void> {
   else if (cmd === 'triage') await cmdTriage(rest, flags);
   else if (cmd === 'release-notes') await cmdReleaseNotes(rest, flags);
   else if (cmd === 'audit') await cmdAudit(rest, flags);
+  else if (cmd === 'deps') await cmdDeps(rest, flags);
+  else if (cmd === 'insights') await cmdInsights(rest, flags);
   else if (cmd === 'stale') await cmdStale(rest, flags);
   else if (cmd === 'contributors') await cmdContributors(rest, flags);
   else if (cmd === 'health') await cmdHealth(rest, flags);
@@ -1080,6 +1182,8 @@ async function main(): Promise<void> {
   else if (cmd === 'labels') await cmdLabels(rest, flags);
   else if (cmd === 'achievements') await cmdAchievements(rest, flags);
   else if (cmd === 'leaderboard') await cmdLeaderboard(rest, flags);
+  else if (cmd === 'trends') await cmdTrends(rest, flags);
+  else if (cmd === 'compare') await cmdCompare(rest, flags);
   else if (cmd === 'demo') await cmdDemo(rest, flags);
   else if (cmd === 'motivate') await cmdMotivate(rest, flags);
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);

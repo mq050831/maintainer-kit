@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parseAudit, parseOutdated } from './audit.js';
-import { contributorRows, packageVersion, renderDashboard, type DashboardData } from './dashboard.js';
+import { contributorRows, buildTrendData, packageVersion, renderDashboard, type DashboardData } from './dashboard.js';
 import { scoreHealth, type HealthInputs } from './health.js';
 
 function healthInputs(overrides: Partial<HealthInputs> = {}): HealthInputs {
@@ -98,7 +98,7 @@ function fixtureAssets(): string {
   const dir = mkdtempSync(join(tmpdir(), 'mk-dash-assets-'));
   mkdirSync(join(dir, 'icons'), { recursive: true });
   writeFileSync(join(dir, 'logo.png'), ONE_PX_PNG);
-  for (const name of ['health', 'contributors', 'stale', 'prs', 'activity', 'labels', 'reviewers', 'dashboard', 'achievements']) {
+  for (const name of ['health', 'contributors', 'stale', 'prs', 'activity', 'labels', 'reviewers', 'dashboard', 'achievements', 'trends']) {
     writeFileSync(join(dir, 'icons', `${name}.png`), ONE_PX_PNG);
   }
   return dir;
@@ -525,6 +525,82 @@ test('contributorRows merges commits, PRs, reviews into a leaderboard score', ()
   assert.equal(rows[0].reviews, 2);
   assert.equal(rows[0].score, 50 * 1 + 3 * 5 + 2 * 2, 'score = commits + 5/PR + 2/review');
   assert.equal(rows[1].score, 30 * 1 + 1 * 5 + 0);
+});
+
+// --- Trends ---------------------------------------------------------------
+
+test('trends section renders only when trend data is present', () => {
+  const withTrends = renderDashboard(data({
+    trends: {
+      weeks: [
+        { week: '2026-11-23', commits: 5, prs: 2, issues: 1 },
+        { week: '2026-11-30', commits: 8, prs: 3, issues: 0 },
+      ],
+    },
+  }));
+  assert.match(withTrends, /Trends/);
+  assert.ok(withTrends.includes('id="card-trends"'), 'trends card present');
+  assert.ok(withTrends.includes('id="trends-chart"'), 'trends canvas present');
+  assert.ok(withTrends.includes('id="collapse-trends"'), 'trends collapse button present');
+  assert.ok(withTrends.includes('Commits'), 'legend names commits');
+  assert.ok(withTrends.includes('Merged PRs'), 'legend names merged PRs');
+  assert.ok(withTrends.includes('Issues opened'), 'legend names issues opened');
+  assert.ok(withTrends.includes('"week":"2026-11-23"'), 'trend data embedded for the chart JS');
+  assert.ok(withTrends.includes('drawTrends'), 'trends chart JS present');
+
+  const withoutTrends = renderDashboard(data());
+  assert.ok(!withoutTrends.includes('id="card-trends"'), 'no trends card without data');
+  assert.ok(!withoutTrends.includes('id="trends-chart"'), 'no trends canvas without data');
+  assert.ok(!withoutTrends.includes('id="collapse-trends"'), 'no trends collapse button without data');
+
+  const emptyTrends = renderDashboard(data({ trends: { weeks: [] } }));
+  assert.ok(!emptyTrends.includes('id="card-trends"'), 'empty trend data also hides the section');
+});
+
+test('buildTrendData buckets commits, merged PRs, and opened issues by Monday week', () => {
+  const commits = [
+    { commit: { author: { name: 'a', date: '2026-12-02T10:00:00Z' } }, author: { login: 'a' } },
+    { commit: { author: { name: 'a', date: '2026-12-03T10:00:00Z' } }, author: { login: 'a' } },
+    { commit: { author: { name: 'b', date: '2026-11-25T10:00:00Z' } }, author: { login: 'b' } },
+    { commit: { author: null }, author: null },
+    { commit: { author: { name: 'c', date: 'not-a-date' } }, author: null },
+    { commit: { author: { name: 'd', date: '2026-01-05T10:00:00Z' } }, author: null },
+  ];
+  const merged = [
+    { number: 1, title: 'x', body: null, user: { login: 'a' }, labels: [], additions: 1, deletions: 0, changed_files: 1, merged_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z', state: 'closed' },
+    { number: 2, title: 'y', body: null, user: { login: 'a' }, labels: [], additions: 1, deletions: 0, changed_files: 1, merged_at: null, updated_at: '2026-12-01T10:00:00Z', state: 'closed' },
+  ];
+  const issues = [
+    { number: 9, title: 'i', body: null, user: { login: 'a' }, labels: [], created_at: '2026-12-02T10:00:00Z', updated_at: '2026-12-02T10:00:00Z', comments: 0 },
+    { number: 10, title: 'old', body: null, user: { login: 'a' }, labels: [], created_at: '2026-11-26T10:00:00Z', updated_at: '2026-11-26T10:00:00Z', comments: 0 },
+  ];
+  // 2026-12-08 is a Tuesday; 2 weeks cover Mon 2026-11-30 … Sun 2026-12-13.
+  // The 2026-11-25 commit and 2026-11-26 issue belong to the week starting
+  // Mon 2026-11-23, outside the window, so they are skipped.
+  const trends = buildTrendData(commits, merged, issues, new Date('2026-12-08T12:00:00Z'), 2);
+  assert.deepEqual(trends.weeks.map((w) => w.week), ['2026-11-30', '2026-12-07']);
+  assert.deepEqual(trends.weeks[0], { week: '2026-11-30', commits: 2, prs: 1, issues: 1 });
+  assert.deepEqual(trends.weeks[1], { week: '2026-12-07', commits: 0, prs: 0, issues: 0 });
+});
+
+test('buildTrendData defaults to 8 weeks and counts a Sunday in the Monday week', () => {
+  const commits = [
+    { commit: { author: { name: 'a', date: '2026-12-06T23:00:00Z' } }, author: { login: 'a' } },
+  ];
+  const trends = buildTrendData(commits, [], [], new Date('2026-12-08T12:00:00Z'));
+  assert.equal(trends.weeks.length, 8);
+  assert.equal(trends.weeks[6].week, '2026-11-30');
+  assert.equal(trends.weeks[6].commits, 1, 'Sunday 2026-12-06 belongs to the week starting Mon 2026-11-30');
+});
+
+test('quick actions list the new commands, including stale --close', () => {
+  const html = renderDashboard(data());
+  assert.ok(html.includes('maintainer-kit trends octo/demo'), 'trends command listed');
+  assert.ok(html.includes('maintainer-kit compare octo/demo'), 'compare command listed');
+  assert.ok(html.includes('maintainer-kit deps octo/demo'), 'deps command listed');
+  assert.ok(html.includes('maintainer-kit insights octo/demo'), 'insights command listed');
+  assert.ok(html.includes('maintainer-kit stale octo/demo --close'), 'stale --close command listed');
+  assert.ok(html.includes('maintainer-kit health octo/demo'), 'existing health command still listed');
 });
 
 // --- Headless Chromium checks (CDP) ---------------------------------------

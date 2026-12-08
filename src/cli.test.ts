@@ -41,11 +41,12 @@ function runCli(
 test('--help exits 0 and lists all commands', () => {
   const r = runCli(['--help']);
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'demo', 'motivate']) {
+  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'trends', 'compare', 'demo', 'motivate']) {
     assert.ok(r.stdout.includes(cmd), `--help should list ${cmd}`);
   }
   assert.match(r.stdout, /--token/);
   assert.match(r.stdout, /--json/);
+  assert.match(r.stdout, /--close/);
 });
 
 test('-h is the same as --help', () => {
@@ -89,6 +90,11 @@ test('missing required args fail with a clear message, before any network use', 
     [['release-notes'], /release-notes needs <owner\/repo>/],
     [['stale'], /stale needs <owner\/repo>/],
     [['contributors'], /contributors needs <owner\/repo>/],
+    [['trends'], /trends needs <owner\/repo>/],
+    [['trends', 'owner/repo', 'extra'], /trends takes exactly <owner\/repo>/],
+    [['compare'], /compare needs two repos/],
+    [['compare', 'owner/repo'], /compare needs two repos/],
+    [['compare', 'owner/repo', 'owner/other', 'extra'], /compare takes exactly two/],
   ];
   for (const [args, pattern] of cases) {
     const r = runCli(args);
@@ -103,6 +109,36 @@ test('invalid repo slug fails with a clear message', () => {
     assert.notEqual(r.status, 0, `slug ${JSON.stringify(slug)} should fail`);
     assert.match(r.stderr, /Not a repo slug or GitHub URL/, slug);
   }
+});
+
+test('compare validates both repo slugs and rejects the same repo twice', () => {
+  const bad = runCli(['compare', 'not-a-slug', 'owner/repo']);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /Not a repo slug or GitHub URL/);
+
+  const badSecond = runCli(['compare', 'owner/repo', 'also/bad/extra']);
+  assert.notEqual(badSecond.status, 0);
+  assert.match(badSecond.stderr, /Not a repo slug or GitHub URL/);
+
+  const same = runCli(['compare', 'owner/repo', 'owner/repo']);
+  assert.notEqual(same.status, 0);
+  assert.match(same.stderr, /compare needs two different repos/);
+
+  // The same repo as a slug and as a URL is still the same repo.
+  const sameUrl = runCli(['compare', 'owner/repo', 'https://github.com/owner/repo']);
+  assert.notEqual(sameUrl.status, 0);
+  assert.match(sameUrl.stderr, /compare needs two different repos/);
+});
+
+test('an invalid --weeks value fails with a clear message', () => {
+  for (const value of ['abc', '0', '-1', '1.5']) {
+    const r = runCli(['trends', 'owner/repo', '--weeks', value]);
+    assert.notEqual(r.status, 0, `--weeks ${value} should fail`);
+    assert.match(r.stderr, /Invalid value for --weeks/, value);
+  }
+  const tooBig = runCli(['trends', 'owner/repo', '--weeks', '53']);
+  assert.notEqual(tooBig.status, 0);
+  assert.match(tooBig.stderr, /Invalid value for --weeks: "53" — expected 1–52/);
 });
 
 test('invalid PR number fails with a clear message', () => {
@@ -162,6 +198,12 @@ test('triage --apply without a token fails fast, before any API work', () => {
   const r = runCli(['triage', 'owner/repo', '--apply']);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--apply needs a GitHub token/);
+});
+
+test('stale --close --apply without a token fails fast, before any API work', () => {
+  const r = runCli(['stale', 'owner/repo', '--close', '--apply']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /stale --close --apply needs a GitHub token/);
 });
 
 test('an invalid --since date for contributors fails before any API work', () => {
@@ -444,7 +486,8 @@ test('release --apply without a token fails fast, before any API work', () => {
 test('--version exits 0 and prints the version plus a tip', () => {
   const r = runCli(['--version']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /maintainer-kit 0\.2\.0/);
+  const pkg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')) as { version: string };
+  assert.match(r.stdout, new RegExp(`maintainer-kit ${pkg.version.replace(/\./g, '\\.')}`));
   assert.match(r.stdout, /Tip: .+/);
 });
 
@@ -528,5 +571,91 @@ test('new commands fail fast on bad arguments, before any network use', () => {
     const r = runCli(args);
     assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
     assert.match(r.stderr, pattern, args.join(' '));
+  }
+});
+
+test('--help lists the new deps and insights commands', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /deps \[--dir <path>\]/);
+  assert.match(r.stdout, /insights <owner\/repo>/);
+  assert.match(r.stdout, /--dir <path>/);
+  assert.match(r.stdout, /--since <value>/);
+});
+
+test('deps and insights validate arguments before any network use', () => {
+  const cases: [string[], RegExp][] = [
+    [['deps', 'extra'], /deps takes no positional arguments/],
+    [['insights'], /insights needs <owner\/repo>/],
+    [['insights', 'owner/repo', 'extra'], /insights takes exactly <owner\/repo>/],
+    [['insights', 'not-a-slug'], /Not a repo slug/],
+    [['insights', 'owner/repo', '--since', 'not-a-date'], /Invalid --since date: "not-a-date"/],
+  ];
+  for (const [args, pattern] of cases) {
+    const r = runCli(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
+    assert.match(r.stderr, pattern, args.join(' '));
+  }
+});
+
+test('deps fails clearly in a directory without a package.json', () => {
+  // SHARED_CWD has no package.json.
+  const r = runCli(['deps']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /deps: no package\.json/);
+});
+
+test('deps on a temp dir with a dead registry exits 0 and warns it is incomplete', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-deps-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 't',
+      version: '1.0.0',
+      dependencies: { leftpad: '^1.0.0' },
+    }));
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({
+      packages: { '': {}, 'node_modules/leftpad': { version: '1.3.0' } },
+    }));
+    const r = runCli(['deps', '--dir', dir], {
+      cwd: dir,
+      env: { MAINTAINER_KIT_NPM_REGISTRY: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Dependency freshness/);
+    assert.match(r.stdout, /leftpad/);
+    assert.match(r.stdout, /registry unreachable/);
+    assert.match(r.stdout, /incomplete, not a clean bill of health/);
+    assert.match(r.stdout, /Freshness score: n\/a/);
+    assert.doesNotMatch(r.stdout, /All direct dependencies are up to date/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('deps --json prints parseable JSON with the report fields', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-deps-json-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 't',
+      version: '1.0.0',
+      dependencies: { leftpad: '^1.0.0' },
+    }));
+    const r = runCli(['deps', '--dir', dir, '--json'], {
+      cwd: dir,
+      env: { MAINTAINER_KIT_NPM_REGISTRY: 'http://127.0.0.1:9/' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const parsed = JSON.parse(r.stdout) as {
+      dir: string; total: number; registryReachable: boolean; score: number | null;
+      dependencies: { name: string; status: string }[];
+    };
+    assert.equal(parsed.dir, dir);
+    assert.equal(parsed.total, 1);
+    assert.equal(parsed.registryReachable, false);
+    assert.equal(parsed.score, null);
+    assert.equal(parsed.dependencies[0].name, 'leftpad');
+    assert.equal(parsed.dependencies[0].status, 'unknown');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
