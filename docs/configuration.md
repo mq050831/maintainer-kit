@@ -38,7 +38,14 @@ the file.
 
   // Directories that hold tests (a test for src/foo.ts lives under one
   // of these). Used to detect missing tests in pr-review.
-  "testDirs": ["test", "tests", "__tests__", "spec"]
+  "testDirs": ["test", "tests", "__tests__", "spec"],
+
+  // Label definitions kept in sync with the repo by `labels sync`:
+  // name -> { color (6 hex digits, no "#"), description? }.
+  // Merged with the 12 built-in labels, key by key.
+  "labels": {
+    "good-first-issue": { "color": "7057ff", "description": "Good for newcomers" }
+  }
 }
 ```
 
@@ -55,6 +62,7 @@ When no config file is found, these apply:
 | `staleExemptLabels` | `pinned`, `wontfix`, `blocked` |
 | `generatedFilePatterns` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Gemfile.lock`, `Cargo.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.snap`, `dist/`, `build/`, `generated/`, `vendor/`, `__generated__/` |
 | `testDirs` | `test`, `tests`, `__tests__`, `spec` |
+| `labels` | 12 built-in labels (`bug`, `security`, `enhancement`, `documentation`, `question`, `performance`, `triage-needed`, `good-first-issue`, `priority:P0`–`priority:P3`) with colors and descriptions |
 
 ## Merge rules
 
@@ -65,6 +73,8 @@ When no config file is found, these apply:
   set — include the defaults you still want.
 - `triageLabels` is **shallow-merged**: your keys add to (or override)
   the defaults, key by key.
+- `labels` is **shallow-merged** the same way: your labels add to (or
+  override) the 12 built-in labels, key by key.
 - Values of the wrong type are rejected with a clear error naming the
   field (e.g. `riskPaths` must be an array of strings,
   `staleDaysIssue` a non-negative number). `null` counts as absent,

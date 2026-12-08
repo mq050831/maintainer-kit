@@ -49,10 +49,25 @@ bookkeeping around them.
 | `config init [--force] [--json]` | Scaffolds a commented `.maintainerkit.json` in the current directory from the defaults. Refuses to overwrite an existing file without `--force`. |
 | `weekly <owner/repo> [--json]` | One combined digest: the health scorecard, the stale report, and the contributor summary in a single Markdown document. Read-only. |
 | `release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply]` | Creates a GitHub release from generated release notes (tag and title are the version). Dry run by default; `--apply` creates it (needs a token). |
+| `dashboard <owner/repo> [--out <file>] [--audit]` | Self-contained static HTML dashboard: health gauge, contributors bar chart, stale items, recent merged PRs, optional local dependency audit. Inline CSS/JS only — no external requests. |
+| `review-queue <owner/repo> [--limit <n>]` | Open PRs ranked by review urgency (age, wait time, size, review state, check status). Ranks the `--limit` oldest-waiting PRs (default 30). |
+| `milestone <owner/repo> [--milestone <title>]` | Progress of open milestones: percent complete, open/closed counts, due status (overdue / due-soon / on-track / no due date). |
+| `labels [sync] <owner/repo> [--apply]` | Syncs the `labels` section of `.maintainerkit.json` to the repo (create missing, update mismatched). Dry run by default; `--apply` writes (needs a token). |
+| `achievements <owner/repo> [--since <date>]` | Earned contributor badges: First PR, Ten PRs, Reviewer, Bug Hunter, Docs Hero, Streak Keeper, Night Owl, Weekend Warrior, Comeback Kid. |
+| `leaderboard <owner/repo> [--since <date>] [--season <days>]` | Ranked contributor board with tiers (Core / Regular / Rising / Newcomer). Points = commits × 1 + PRs × 5 + reviews × 2. |
+| `demo [command]` | Offline demo of the read-only commands on fixture data — no network, no token. The fastest way to see the tool work. |
+| `motivate [--seed <n>]` | A random encouragement line for maintainers. `--version` prints the version plus today's maintainer tip. |
 
-Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release --apply` (creates a GitHub release), `release-notes --write <file>` (CHANGELOG). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
+Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release --apply` (creates a GitHub release), `release-notes --write <file>` (CHANGELOG), `labels --apply` (create/update repo labels), `config init` (writes `.maintainerkit.json`), `dashboard --out` / `demo dashboard --out` (write an HTML file). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
 reference and [docs/configuration.md](docs/configuration.md) for the
 optional `.maintainerkit.json` config file.
+
+## What's new (v0.2.0)
+
+- Static HTML dashboard (`dashboard`), PR review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
+- Contributor fun: achievements (`achievements`), leaderboard (`leaderboard`), `motivate`, and a daily tip in `--version`
+- Offline demo mode (`demo`) — try every read-only command with no network and no token
+- 428 tests, all passing offline
 
 ## Install
 
@@ -67,6 +82,36 @@ npm link   # or run: node dist/cli.js <command>
 ```
 
 ## Usage
+
+Try it in 30 seconds, no token and no network:
+
+```sh
+maintainer-kit demo health
+# Repo health — demo/maintainer-kit
+#
+# **Overall score: 85/100**
+#
+# | Area | Score | Notes |
+# | --- | ---: | --- |
+# | documentation | 25/25 | README present (+10). License present (MIT) (+8). CONTRIBUTING guide present (+4). Code of conduct present (+3). |
+# | automation | 25/25 | 2 CI workflows found (+12). Issue templates present (+7). Pull request template present (+6). |
+# | responsiveness | 14/25 | Median first response 6h (<= 24h) (+12). 2 of 7 open items stale (29%) (+2). |
+# | community | 21/25 | 92% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
+
+maintainer-kit demo leaderboard
+# Leaderboard — demo window
+#
+# Total contributors: 4
+#
+# | # | Contributor | Points | PRs | Commits | Reviews | Tier |
+# |---:|---|---:|---:|---:|---:|---|
+# | 1 | @alice | 16 | 2 | 6 | 0 | Rising |
+# | 2 | @bob | 8 | 1 | 3 | 0 | Rising |
+# | 3 | @carol | 7 | 1 | 2 | 0 | Newcomer |
+# | 4 | @dave | 6 | 1 | 1 | 0 | Newcomer |
+```
+
+Real repos (public repos need no token):
 
 ```sh
 # Review a pull request (public repos need no token)
@@ -216,7 +261,7 @@ Monday. If a command breaks, this repo feels it first.
 ## Tests
 
 ```sh
-npm test   # 313 tests, node:test, no network
+npm test   # 428 tests, node:test, no network
 ```
 
 ## Roadmap
@@ -235,6 +280,8 @@ npm test   # 313 tests, node:test, no network
 - [x] First-timer detection via commit history on repos with >500 closed PRs
 - [x] `audit` info-severity bucket; risk paths match whole path segments
 - [x] Request timeouts and parallel API calls (max 5 in flight)
+- [x] Static HTML dashboard (`dashboard`), review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
+- [x] Offline demo mode (`demo`), achievements (`achievements`), leaderboard (`leaderboard`), `motivate` and daily tips in `--version`
 - [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects

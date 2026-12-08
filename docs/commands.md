@@ -323,3 +323,129 @@ would be created and creates nothing. `--apply` creates the release
 via the GitHub API and needs a token with repo scope; without one it
 fails before doing any work. `--dry-run` wins over `--apply`, so
 `--apply --dry-run` is a safe preview.
+
+## `dashboard <owner/repo> [--out <file>] [--audit] [--json]`
+
+Generate a self-contained static HTML dashboard for a repo: health score
+gauge, top-contributors bar chart (canvas, inline JS), stale items, recent
+merged PRs, and — with `--audit` — the local checkout's dependency audit.
+The HTML has inline CSS/JS only and loads no external resources, so it
+opens from disk. Without `--out` it prints to stdout; `--json` prints the
+dashboard data object instead of HTML.
+
+```sh
+maintainer-kit dashboard facebook/react --out dashboard.html
+maintainer-kit dashboard mq050831/maintainer-kit --out dashboard.html --audit
+```
+
+Read-only (writes only the `--out` file). Fetching a large repo can take
+~30s of API calls; set `MAINTAINER_KIT_CACHE_DIR` to reuse responses
+across runs.
+
+## `review-queue <owner/repo> [--limit <n>] [--json]`
+
+Rank open PRs by review urgency so a maintainer knows what to review
+first. Score = age (capped 30) + days untouched (capped 14) + diff size
+(capped 10) + review state (no reviews +15, comments only +8, changes
+requested +5, approved −20) + checks (failing +12, pending +2). Only the
+`--limit` oldest-waiting PRs are ranked (default 30): each one needs its
+own reviews + check-status calls, and ranking 1,000 open PRs would take
+minutes and burn the rate limit.
+
+```sh
+maintainer-kit review-queue facebook/react
+maintainer-kit review-queue facebook/react --limit 10 --json
+```
+
+Read-only.
+
+## `milestone <owner/repo> [--milestone <title>] [--json]`
+
+Progress report for open milestones: percent complete (whole %, 0/0
+reports 0%), open/closed counts, and due status — `overdue` (past due),
+`due-soon` (due in 0–7 days), `on-track` (more than 7 days out), or
+`no-due-date`. `--milestone <title>` reports only that milestone.
+
+```sh
+maintainer-kit milestone facebook/react
+maintainer-kit milestone facebook/react --milestone 19.0.0
+```
+
+Read-only.
+
+## `labels [sync] <owner/repo> [--apply] [--dry-run] [--json]`
+
+Sync the label set from `.maintainerkit.json` (`labels` section, see
+[configuration.md](configuration.md)) to the repo: create missing labels,
+update colors/descriptions that differ, leave matching labels alone.
+Dry run by default; `--apply` writes (needs a token). `--dry-run` wins
+over `--apply`.
+
+```sh
+maintainer-kit labels facebook/react            # dry run: what would change
+maintainer-kit labels sync owner/repo --apply   # create/update the labels
+```
+
+## `achievements <owner/repo> [--since <ISO date>] [--json]`
+
+Contributor achievements earned from commit + merged-PR history: First
+PR, Ten PRs, Reviewer (5+ reviews, only when review data is available),
+Bug Hunter (3+ bug PRs), Docs Hero (3+ docs PRs), Streak Keeper (7+
+consecutive commit days), Night Owl (5+ commits 00:00–04:59 UTC),
+Weekend Warrior (5+ Sat/Sun commits), Comeback Kid (90+ day gap, then
+a new commit). Rendered as a Markdown badge table. Day/hour rules use
+UTC fields of GitHub's timestamps, not each contributor's local time.
+
+```sh
+maintainer-kit achievements facebook/react --since 2026-11-01
+```
+
+Read-only.
+
+## `leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]`
+
+Ranked contributor board. Points = commits × 1 + merged PRs × 5 +
+reviews × 2. Tiers: Core (≥50), Regular (≥20), Rising (≥8), Newcomer
+(<8). `--season <days>` ranks the last N days; `--since <ISO date>`
+ranks since that date.
+
+```sh
+maintainer-kit leaderboard facebook/react --season 30
+```
+
+Read-only.
+
+## `demo [command] [--json] [--out <file>]`
+
+Offline demo mode: runs the read-only commands against built-in fixture
+data — no network, no token. The fastest way to see what the tool does.
+Bare `demo` prints the list of demo commands.
+
+```sh
+maintainer-kit demo                 # list the demo commands
+maintainer-kit demo health          # health scorecard on fixture data
+maintainer-kit demo pr-review       # PR review of fixture PR #42
+maintainer-kit demo dashboard --out demo.html
+```
+
+`--apply` is refused in demo mode (it is read-only by design).
+
+## `motivate [--seed <n>] [--json]`
+
+Print one random encouragement line for maintainers, from a fixed
+offline list. `--seed <n>` prints a reproducible line for that seed.
+
+```sh
+maintainer-kit motivate
+maintainer-kit motivate --seed 7
+```
+
+## `--version`
+
+Print the version plus today's maintainer tip (rotates daily).
+
+```sh
+maintainer-kit --version
+# maintainer-kit 0.2.0
+# Tip: Write release notes for the person upgrading at midnight, not for the git log.
+```
