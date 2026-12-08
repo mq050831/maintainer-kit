@@ -11,7 +11,8 @@ the file.
 ```jsonc
 {
   // Extra path patterns treated as security-sensitive in pr-review
-  // (substring match, case-insensitive). Replaces the default list
+  // (whole path-segment match, case-insensitive: `auth` matches
+  // `src/auth/session.ts` but not `author.ts`). Replaces the default list
   // wholesale when set — include the defaults you still want.
   "riskPaths": ["workflow", "deploy", "billing"],
 
@@ -78,3 +79,15 @@ the stale thresholds to 60 days for issues and 30 for PRs, adds
 `roadmap` to the stale-exempt labels, and replaces the generated-file
 list with a shorter one (`package-lock.json`, `dist/`, `*.min.js`,
 `*.snap`).
+
+## Environment variables
+
+- `GITHUB_TOKEN` / `GH_TOKEN` — GitHub token for private repos, higher
+  rate limits, and any write (`--apply`, `--comment`). `--token` wins
+  over both.
+- `MAINTAINER_KIT_TIMEOUT_MS` — per-request timeout for GitHub API
+  calls, in milliseconds (default 30000). A timed-out request fails
+  with a clear error instead of hanging.
+- `MAINTAINER_KIT_CACHE_DIR` — opt-in directory for caching GET
+  responses (1-hour TTL by default); `MAINTAINER_KIT_CACHE_TTL_MS`
+  overrides the TTL. Off by default; errors are never cached.

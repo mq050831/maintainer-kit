@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 export interface MaintainerKitConfig {
-  /** Extra path patterns treated as security-sensitive (substring match, case-insensitive). */
+  /** Extra path patterns treated as security-sensitive (whole path-segment match, case-insensitive). */
   riskPaths?: string[];
   /** Issue triage: keyword -> labels to apply. */
   triageLabels?: Record<string, string[]>;

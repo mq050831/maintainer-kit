@@ -3,7 +3,8 @@
 maintainer-kit is a small, dependency-free CLI that automates the four
 jobs open-source maintainers repeat every week: reviewing pull requests,
 triaging issues, writing release notes, and auditing dependencies — plus
-stale tracking and contributor summaries.
+stale tracking, contributor summaries, a repo health scorecard, and
+good-first-issue ranking.
 
 - [Command reference](commands.md) — every command, flag, and output format.
 - [Configuration](configuration.md) — the optional `.maintainerkit.json`
@@ -24,12 +25,16 @@ Requires Node.js 22 or later. No runtime dependencies.
 ```sh
 maintainer-kit pr-review facebook/react 38547
 maintainer-kit triage mq050831/maintainer-kit
-maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0
+maintainer-kit release-notes mq050831/maintainer-kit --version v0.2.0
 maintainer-kit audit
 ```
 
-Read-only by default. Only `triage --apply` writes anything to GitHub,
-and it needs a token (`GITHUB_TOKEN` / `GH_TOKEN` env, or `--token`).
+Read-only by default. Only these write, and only when asked: `triage
+--apply` (labels) and `triage --close-duplicates --apply` (close
+duplicates) write to GitHub, `pr-review --comment` posts a PR comment,
+`release --apply` creates a GitHub release, and `release-notes --write
+<file>` writes to a local file. All GitHub writes need a token
+(`GITHUB_TOKEN` / `GH_TOKEN` env, or `--token`).
 
 See the [README](../README.md) for the project overview and
 [CONTRIBUTING](../CONTRIBUTING.md) if you want to change the code.

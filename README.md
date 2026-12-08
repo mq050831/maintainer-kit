@@ -1,5 +1,6 @@
 # maintainer-kit
 
+[![CI](https://img.shields.io/github/actions/workflow/status/mq050831/maintainer-kit/maintainer.yml?branch=main)](https://github.com/mq050831/maintainer-kit/actions/workflows/maintainer.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node-%3E%3D%2022-brightgreen.svg)](https://nodejs.org/)
 
@@ -44,8 +45,12 @@ bookkeeping around them.
 | `contributors <owner/repo> [--since <date>]` | Ranks contributors from commit history: commit counts and first/last seen dates. |
 | `health <owner/repo>` | Repo health scorecard (0–100) across documentation, automation, responsiveness, and community — README/license/CONTRIBUTING, CI workflows, templates, stale counts, bus factor, open/closed ratio, median time to first response. |
 | `first-issue <owner/repo> [--limit <n>]` | Ranks open issues by approachability for newcomers: good-first-issue/help-wanted labels, short well-described bodies, few comments; security labels and stale issues rank down. |
+| `doctor [--json]` | Verifies the setup: GitHub token (rate-limit call, remaining/limit/reset), config file, Node ≥ 22.18 and npm, cache directory writable. Pass/warn/fail per item with a fix hint. |
+| `config init [--force] [--json]` | Scaffolds a commented `.maintainerkit.json` in the current directory from the defaults. Refuses to overwrite an existing file without `--force`. |
+| `weekly <owner/repo> [--json]` | One combined digest: the health scorecard, the stale report, and the contributor summary in a single Markdown document. Read-only. |
+| `release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply]` | Creates a GitHub release from generated release notes (tag and title are the version). Dry run by default; `--apply` creates it (needs a token). |
 
-Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release-notes --write <file>` (CHANGELOG). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
+Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release --apply` (creates a GitHub release), `release-notes --write <file>` (CHANGELOG). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
 reference and [docs/configuration.md](docs/configuration.md) for the
 optional `.maintainerkit.json` config file.
 
@@ -73,11 +78,11 @@ maintainer-kit triage mq050831/maintainer-kit
 # Apply labels (needs a token with repo scope)
 GITHUB_TOKEN=ghp_... maintainer-kit triage mq050831/maintainer-kit --apply
 
-# Release notes since the last tag
-maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0
+# Release notes for a version
+maintainer-kit release-notes mq050831/maintainer-kit --version v0.2.0
 
 # CHANGELOG.md section instead of release-notes Markdown
-maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0 --changelog
+maintainer-kit release-notes mq050831/maintainer-kit --version v0.2.0 --changelog
 
 # Dependency audit of the current project
 maintainer-kit audit
@@ -108,11 +113,10 @@ $ maintainer-kit pr-review microsoft/vscode 352415
 - Author: @meganrogge
 - Change: 17 files, +838/-258
 - Overall risk: **HIGH**
-- Verdict: **NEEDS WORK** — high-risk area(s): security-sensitive, breaking-change; breaking change without test coverage
+- Verdict: **NEEDS WORK** — high-risk area(s): breaking-change; breaking change without test coverage
 
 ### Risk areas
 - [medium] **large-diff** — 17 files, +838/-258 lines — consider splitting the change.
-- [high] **security-sensitive** — Touches auth/security surface: src/vs/sessions/contrib/sessions/test/browser/sessionsList.test.ts, src/vs/workbench/contrib/sessions/browser/media/sessionsList.css, src/vs/workbench/contrib/sessions/browser/sessionInboxDecisionsService.ts
 - [medium] **test-gap** — No test touched for: src/vs/workbench/browser/parts/views/viewNotification.ts, src/vs/workbench/contrib/sessions/browser/sessionsConfiguration.ts, src/vs/workbench/contrib/sessions/browser/views/sessionsListCommon.ts, src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts
 - [high] **breaking-change** — 3 breaking change(s): src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotificationActionKind"; src/vs/workbench/browser/parts/views/viewNotification.ts: added export "ViewNotification"; src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts: added export "SessionNotificationRenderer"
 
@@ -128,7 +132,7 @@ $ maintainer-kit pr-review microsoft/vscode 352415
 - `src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts` has no matching test touched
 
 ### Suggested reviewers
-@chryw, @lszomoru, @benibenj, @sandy081, @gcgarriga
+@lszomoru, @chryw, @gcgarriga, @houghj16, @mrleemurray
 
 > Generated by maintainer-kit.
 ```
@@ -159,7 +163,7 @@ $ maintainer-kit health mq050831/maintainer-kit
 - PRs: 0 open / 0 closed (0 stale)
 - Median first response: unknown
 - CI workflows: maintainer.yml
-- Contributors counted: 1 (6 commits)
+- Contributors counted: 1 (13 commits)
 
 > Generated by maintainer-kit.
 ```
@@ -190,8 +194,9 @@ $ maintainer-kit health mq050831/maintainer-kit
   plus a license scan of `node_modules`. The CLI itself makes no network
   calls, but `npm audit` and `npm outdated` query the npm registry for
   their data — only the license scan is fully local. If `npm audit`
-  cannot reach the registry, the report shows 0 vulnerabilities, so a
-  suspiciously clean audit is worth a second look.
+  cannot reach the registry, the report warns that the vulnerability
+  counts are incomplete rather than reporting zero, so a clean-looking
+  audit on a dead network is never mistaken for a clean bill of health.
 
 ## Use it in CI
 
@@ -200,10 +205,18 @@ and posts the summary as a comment, triages newly opened issues, and runs
 a weekly dependency audit, stale report, and contributors report. Copy
 that file into any repo to get the same workflow.
 
+## Dogfooding
+
+maintainer-kit runs on itself: its own CI (`.github/workflows/maintainer.yml`)
+reviews every pull request with `pr-review` and posts the summary as a
+comment, triages newly opened issues with `triage --apply`, and runs a
+weekly dependency audit, stale report, and contributors report every
+Monday. If a command breaks, this repo feels it first.
+
 ## Tests
 
 ```sh
-npm test   # 245 tests, node:test, no network
+npm test   # 313 tests, node:test, no network
 ```
 
 ## Roadmap
@@ -217,6 +230,11 @@ npm test   # 245 tests, node:test, no network
 - [x] Good-first-issue ranking (`first-issue`)
 - [x] `release-notes --write` (prepend to CHANGELOG.md, never duplicates)
 - [x] `pr-review --comment` and `triage --close-duplicates` (opt-in writes)
+- [x] Setup check (`doctor`), config scaffolding (`config init`), weekly digest (`weekly`), GitHub releases (`release`)
+- [x] Annotated-tag support for `--since` (tag objects dereferenced)
+- [x] First-timer detection via commit history on repos with >500 closed PRs
+- [x] `audit` info-severity bucket; risk paths match whole path segments
+- [x] Request timeouts and parallel API calls (max 5 in flight)
 - [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects

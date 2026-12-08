@@ -233,3 +233,93 @@ maintainer-kit first-issue mq050831/maintainer-kit --json
 ```
 
 Read-only.
+
+## `doctor [--json]`
+
+Verify the local setup before doing real work: a checklist with
+pass / warn / fail per item and a fix hint for anything that warns or
+fails.
+
+```sh
+maintainer-kit doctor
+maintainer-kit doctor --json
+```
+
+It checks:
+
+- **GitHub token** — calls the rate-limit endpoint
+  (`GET /rate_limit`) and reports remaining/limit/reset. With no token
+  it warns ("no token (public data only, 60 req/h)") instead of
+  failing, since public data still works. A rejected token fails.
+- **Config file** — the nearest `.maintainerkit.json` (searched upward
+  from the working directory) must be valid JSON. With no file it warns
+  and reports "no config file, using defaults".
+- **Node.js and npm** — Node must be 22.18 or later; `npm --version`
+  must succeed. A missing npm only warns (everything but `audit`
+  works without it).
+- **Cache directory** — when `MAINTAINER_KIT_CACHE_DIR` is set, the
+  directory must be writable (checked by writing and removing a probe
+  file). Unset means caching is off, which is fine.
+
+Read-only, except for the probe file it writes and immediately removes
+inside the configured cache directory. The token is never printed.
+
+## `config init [--force] [--json]`
+
+Scaffold a commented `.maintainerkit.json` in the current directory,
+pre-filled with the defaults plus a `_comment` field explaining each
+key briefly. Edit the values to customize the tool (see
+[configuration](configuration.md)).
+
+```sh
+maintainer-kit config init
+maintainer-kit config init --force   # overwrite an existing file
+```
+
+Refuses to overwrite an existing `.maintainerkit.json` without
+`--force`, so a hand-tuned config is never clobbered by accident. The
+scaffolded file loads exactly like the defaults — `_comment` is
+documentation only and ignored by the loader.
+
+## `weekly <owner/repo> [--json]`
+
+One combined weekly digest: the health scorecard, the stale report,
+and the contributor summary in a single Markdown document.
+
+```sh
+maintainer-kit weekly mq050831/maintainer-kit
+maintainer-kit weekly facebook/react --json
+```
+
+Read-only. It makes the same GitHub calls as `health`, `stale`, and
+`contributors` (same staleness thresholds from `.maintainerkit.json`,
+same all-time contributor window as `contributors` without `--since`),
+and renders the three sub-reports under `## Health`, `## Stale`, and
+`## Contributors` headings. With `--json` the three sub-reports are
+printed as one object (`repo`, `health`, `stale`, `contributors`,
+`contributorsWindow`).
+
+## `release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply]`
+
+Create a GitHub release from generated release notes: the tag and the
+title are the version, the body is the same grouped notes
+`release-notes` produces (features / fixes / docs / other, breaking
+changes, contributors with first-time callouts, compare link).
+
+```sh
+maintainer-kit release mq050831/maintainer-kit --since v0.1.0 --version v0.2.0            # dry run: shows what would be created
+maintainer-kit release mq050831/maintainer-kit --since v0.1.0 --version v0.2.0 --apply    # create the release
+maintainer-kit release mq050831/maintainer-kit --version v0.2.0 --apply --json
+```
+
+`--version` is required: it names the tag and the release title.
+`--since` sets the range the notes cover (merged PRs after that tag);
+without it, all recent merged PRs are covered. If `--since` names a
+tag that doesn't exist, the CLI warns on stderr and covers all merged
+PRs instead — check the tag name or drop `--since`.
+
+Dry run is the default: it prints the exact tag, title, and body that
+would be created and creates nothing. `--apply` creates the release
+via the GitHub API and needs a token with repo scope; without one it
+fails before doing any work. `--dry-run` wins over `--apply`, so
+`--apply --dry-run` is a safe preview.
