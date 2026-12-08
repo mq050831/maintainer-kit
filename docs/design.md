@@ -9,28 +9,34 @@ and these assets — do not invent a new palette.
 
 | Name | Hex | Role |
 | --- | --- | --- |
-| Primary teal | `#14b8a6` | Main brand color: logo head, links, highlights, dashboard accents |
-| Accent amber | `#f59e0b` | Secondary accent: logo ears/eyes/nose, warnings, callouts |
+| Primary teal | `#14b8a6` | Main brand color: logo line work, links, highlights, dashboard accents |
+| Accent amber | `#f59e0b` | Secondary accent: logo acorn, dusk glow in the banners, warnings, callouts |
 | Deep navy | `#0f172a` | Dark background (banner, dashboard) and dark text on light surfaces |
 | Slate | `#64748b` | Muted text and secondary labels |
 | Light background | `#f8fafc` | Light page background |
-| Light teal | `#5eead4` | Bright highlight for small details (whiskers, glows, hover states) |
+| Light teal | `#5eead4` | Bright highlight for small details (logo line work, glows, hover states) |
 
 The palette comes from the hero banner (`docs/assets/banner.png`): a
-dark navy background with a teal robot squirrel, amber ears and wrench,
-and light-teal glow details.
+watercolor squirrel in warm amber-brown on a deep navy wash, with
+muted teal foliage and a soft amber dusk glow.
 
-## Liquid Glass treatment
+## Natural watercolor direction
 
-Newer visuals (`banner-glass.png`, `features-strip.png`, and the
-dashboard screenshots) use Apple's Liquid Glass design language
-(iOS 26): translucent frosted-glass panels with soft refraction, glossy
-specular edge highlights, and a subtle inner glow, floating over a
-vibrant gradient that blends the brand teal and amber on deep navy.
-The palette does not change — the glass material is the new element.
-Keep the same treatment on any future visual: glass panels, gradient
-backdrop, teal `#14b8a6` and amber `#f59e0b` accents, no text inside
-the artwork itself.
+The brand visuals are natural, elegant, and restrained: a real
+squirrel — never blocky, geometric, or cartoonish — rendered as a
+single flowing line drawing for the logo and as soft watercolor for
+the banners, in muted teal and warm amber on deep navy, with generous
+clean negative space and no text inside the artwork itself. The
+palette does not change — the natural treatment is the new element.
+Keep the same direction on any future visual: organic shapes, calm
+harmonious colors, the squirrel as the only figurative element, no
+text inside the artwork itself.
+
+The dashboard's own UI is a separate, code-level treatment
+(translucent frosted-glass cards over a mesh gradient, described
+under "Rule: dashboard and README share the palette" below) and is
+not part of this direction; the README imagery and the dashboard UI
+share only the palette.
 
 ## PNG asset inventory
 
@@ -39,13 +45,13 @@ assets anywhere in the project — see the No-SVG rule below.
 
 | Path | Purpose |
 | --- | --- |
-| `docs/assets/logo.png` | The logo: a geometric squirrel head in primary teal, with amber inner ears and eyes, a hex-nut nose in amber (the maintainer's tool, in the squirrel's face), and light-teal whiskers. Navy is used only for the pupils, so the mark stays readable on both dark and light backgrounds. README hero, centered, displayed at 120 px. It reads cleanly at 48 px and 128 px; below 48 px prefer the banner or a text wordmark instead. Do not recolor, stretch, or add a background box. The mark is the whole logo — there is no separate wordmark file. |
-| `docs/assets/banner.png` | The hero banner: a dark-navy scene with a teal robot squirrel maintainer and its review queue. README hero, full width, directly under the badge row. |
-| `docs/assets/banner-glass.png` | The Liquid Glass banner variant: the same teal squirrel reading a translucent frosted-glass book, with floating glass chart cards, over a vibrant teal-and-amber gradient on deep navy. README "Feature tour" header. A different composition from `banner.png`, same palette — the glass treatment is the star. |
-| `docs/assets/features-strip.png` | The features illustration strip: six translucent frosted-glass panels in a row — magnifier/check, inbox/tag, version tag, heart/pulse, trophy, dashboard grid — with a small glass squirrel head at the left end, over a teal-and-amber gradient on deep navy. README "Feature tour", above the dashboard gallery. |
+| `docs/assets/logo.png` | The logo: a sitting squirrel drawn as a single flowing line in light teal on deep navy, with a large gracefully curved tail and one small amber acorn. The mark is the whole logo — there is no separate wordmark file. README hero, centered, displayed at 120 px. It reads cleanly at 120 px and 48 px; at 32 px the silhouette still reads as a squirrel, though the eye and acorn drop out. Do not recolor, stretch, or add a background box. |
+| `docs/assets/banner.png` | The hero banner: a soft watercolor scene — a natural amber-brown squirrel on a slender branch with sparse teal and amber leaves, on a deep navy watercolor wash, subject on the right with open space on the left. No text. README hero, full width, directly under the badge row. |
+| `docs/assets/banner-glass.png` | The companion banner: a light watercolor forest-dusk scene — a natural red squirrel on a mossy branch in a misty teal forest, with a warm amber dusk glow on the right and open space in the middle. No text. README "Feature tour" header. The filename is historical (it previously held a Liquid Glass variant); the image is now the light watercolor companion to `banner.png`. |
+| `docs/assets/features-strip.png` | The features strip: the line-art logo on the left and the six feature icons in a row — magnifier/check, inbox, rocket, heart/pulse, trophy, dashboard grid — as flat panels on deep navy with a soft teal glow. Composed from the real logo and icon files, not generated as one image. README "Feature tour", above the dashboard gallery. |
 | `docs/assets/icons/review.png` | Review feature icon — magnifier with a check mark. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/triage.png` | Triage feature icon — inbox with a tag. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/release.png` | Releases feature icon — version tag. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/release.png` | Releases feature icon — rocket. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/health.png` | Health feature icon — heart with a pulse line. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/achievements.png` | Achievements feature icon — trophy. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/dashboard.png` | Dashboard feature icon — grid layout. Feature showcase, displayed at 48 px. |
@@ -55,6 +61,7 @@ assets anywhere in the project — see the No-SVG rule below.
 | `docs/assets/icons/reviewers.png` | Reviewers icon — three people avatars. Dashboard "Top reviewers" section. |
 | `docs/assets/icons/stale.png` | Stale icon — clock and hourglass. Dashboard stale items. |
 | `docs/assets/icons/prs.png` | Pull-requests icon — branch lines merging at an amber node. Dashboard merged PRs. |
+| `docs/assets/icons/trends.png` | Trends icon — rising bars with an upward arrow (teal outlines, solid amber bar). Dashboard Trends section. |
 | `docs/assets/icons-embed/` | Small (48 px logo 96 px) downscaled copies of the logo and icons, used only for base64 embedding in the generated dashboard HTML so the file stays small. Regenerate from the 256 px originals if an icon changes. |
 | `docs/assets/dashboard-screenshot-light.png` | Reference screenshot of a live dashboard (light theme): health gauge, contributor chart, stale items, and recent merged PRs. README "Feature tour" gallery. |
 | `docs/assets/dashboard-screenshot-dark.png` | Reference screenshot of a live dashboard (dark theme): same content as the light screenshot. README "Feature tour" gallery. |

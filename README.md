@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/banner.png" alt="maintainer-kit — a robot squirrel maintainer with its review queue" width="100%">
+  <img src="docs/assets/banner.png" alt="maintainer-kit — a watercolor squirrel on a branch in a misty teal forest at dusk" width="100%">
 </p>
 
 <p align="center"><strong>A small, dependency-free CLI that automates the jobs open-source maintainers repeat every week.</strong></p>
@@ -60,27 +60,27 @@ you can see the tool work before pointing it at a real repo. Real output:
 | <img src="docs/assets/icons/release.png" width="48" height="48" alt="Releases"> | **Releases** | Grouped release notes with contributors and breaking changes, changelog output, and GitHub releases. | `release-notes`, `release` |
 | <img src="docs/assets/icons/health.png" width="48" height="48" alt="Health"> | **Health** | A 0–100 repo health scorecard across documentation, automation, responsiveness, and community, plus dependency audits. | `health`, `audit`, `doctor`, `weekly` |
 | <img src="docs/assets/icons/achievements.png" width="48" height="48" alt="Achievements"> | **Achievements** | Contributor badges, a ranked leaderboard with tiers, and a daily encouragement line. | `achievements`, `leaderboard`, `motivate`, `contributors` |
-| <img src="docs/assets/icons/dashboard.png" width="48" height="48" alt="Dashboard"> | **Dashboard** | A self-contained static HTML dashboard — health gauge, contributor chart, stale items, recent merged PRs — with no external requests. | `dashboard`, `demo` |
+| <img src="docs/assets/icons/dashboard.png" width="48" height="48" alt="Dashboard"> | **Dashboard** | A self-contained static HTML dashboard — health gauge, contributor chart, weekly trends chart, stale items, recent merged PRs — with no external requests. | `dashboard`, `demo` |
 
 Brand assets and palette: see [docs/design.md](docs/design.md).
 
 ## Feature tour
 
 <p align="center">
-  <img src="docs/assets/banner-glass.png" alt="maintainer-kit in the Liquid Glass style — a teal squirrel reading a glass book, with floating glass chart cards" width="100%">
+  <img src="docs/assets/banner-glass.png" alt="maintainer-kit — a watercolor red squirrel on a mossy branch in a misty forest at dusk" width="100%">
 </p>
 
-The repo's visuals follow Apple's Liquid Glass design language: translucent
-frosted-glass panels with soft refraction and glossy edge highlights,
-floating over a vibrant teal-and-amber gradient on deep navy. The
-squirrel is still the same teal-and-amber mark — only the material
-changed.
+The repo's visuals follow a natural, understated direction: a
+watercolor squirrel in muted teal and warm amber on deep navy, with
+plenty of empty space and no text inside the artwork itself. The
+squirrel is the same mark as the logo — only the treatment changes
+between the line-art logo and the watercolor scenes.
 
 <p align="center">
-  <img src="docs/assets/features-strip.png" alt="Six Liquid Glass panels, one per feature area: review, triage, releases, health, achievements, dashboard" width="100%">
+  <img src="docs/assets/features-strip.png" alt="Six feature panels on deep navy — review, triage, releases, health, achievements, dashboard — with the line-art squirrel logo" width="100%">
 </p>
 
-*Six glass panels, one per feature area — review, triage, releases,
+*Six panels, one per feature area — review, triage, releases,
 health, achievements, and the dashboard.*
 
 ### The dashboard
@@ -270,7 +270,7 @@ bookkeeping around them.
 | `triage <owner/repo> [--apply] [--dry-run] [--close-duplicates]` | Labels and prioritizes open issues from title/body keywords (security → P0, crash/data loss → P0, bug → P1, performance → P1, feature → P2, docs/question → P3), flags near-duplicates, and honors custom label rules from `.maintainerkit.json`. `--dry-run` (default) previews; `--apply` writes the labels back to GitHub. `--close-duplicates` with `--apply` closes issues that duplicate an older one (score ≥ 0.8). |
 | `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>]` | Groups merged PRs since a tag into Features / Bug fixes / Documentation / Other, with a breaking-changes section, a contributors list with first-time callouts, and a compare link. `--changelog` renders a Keep-a-Changelog-style section for `CHANGELOG.md`; `--write <file>` prepends it to the file (never duplicates a version). |
 | `audit [--dir <path>]` | Runs `npm audit` and `npm outdated` and summarizes vulnerabilities by severity with CVE-level detail (advisory title, URL, affected range, fix available), fix suggestions, major/minor updates, and a license summary from `node_modules`. Warns instead of reporting zero when the registry is unreachable. |
-| `stale <owner/repo> [--days-issue <n>] [--days-pr <n>]` | Lists open issues and PRs gone quiet past the configured thresholds (defaults: 30 days for issues, 14 for PRs), skipping exempt labels. Read-only. |
+| `stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply]` | Lists open issues and PRs gone quiet past the configured thresholds (defaults: 30 days for issues, 14 for PRs), skipping exempt labels. `--close` lists exactly what would be closed (dry run by default); `--apply` posts a comment and closes them (needs a token). |
 | `contributors <owner/repo> [--since <date>]` | Ranks contributors from commit history: commit counts and first/last seen dates. |
 | `health <owner/repo>` | Repo health scorecard (0–100) across documentation, automation, responsiveness, and community — README/license/CONTRIBUTING, CI workflows, templates, stale counts, bus factor, open/closed ratio, median time to first response. |
 | `first-issue <owner/repo> [--limit <n>]` | Ranks open issues by approachability for newcomers: good-first-issue/help-wanted labels, short well-described bodies, few comments; security labels and stale issues rank down. |
@@ -286,10 +286,21 @@ bookkeeping around them.
 | `leaderboard <owner/repo> [--since <date>] [--season <days>]` | Ranked contributor board with tiers (Core / Regular / Rising / Newcomer). Points = commits × 1 + PRs × 5 + reviews × 2. |
 | `demo [command]` | Offline demo of the read-only commands on fixture data — no network, no token. The fastest way to see the tool work. |
 | `motivate [--seed <n>]` | A random encouragement line for maintainers. `--version` prints the version plus today's maintainer tip. |
+| `trends <owner/repo> [--weeks <n>]` | Activity trends: commits, PRs opened, and issues opened per week over the last N weeks (default 8), with ASCII bar charts. Also feeds the Trends chart in the dashboard. |
+| `compare <owner/repo> <owner/repo>` | Side-by-side health comparison of two repos: health score and areas, open issues/PRs, stale counts, top contributors, median first response, license, CI workflows. |
+| `deps [--dir <path>]` | Dependency freshness for a local project: outdated direct dependencies with current / wanted / latest versions and a 0–100 freshness score. Warns instead of reporting clean when the npm registry is unreachable. |
+| `insights <owner/repo> [--since <date>]` | Maintainer insights: bus factor, contributor concentration (top contributor and top-3 share), single-maintainer risk warning, first-time vs returning contributor ratio. |
 
-Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `release --apply` (creates a GitHub release), `release-notes --write <file>` (CHANGELOG), `labels --apply` (create/update repo labels), `config init` (writes `.maintainerkit.json`), `dashboard --out` / `demo dashboard --out` (write an HTML file). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
+Read-only by default. Only these write, and only when asked: `triage --apply` (labels), `pr-review --comment` (PR comment), `triage --close-duplicates --apply` (close duplicates), `stale --close --apply` (close stale items), `release --apply` (creates a GitHub release), `release-notes --write <file>` (CHANGELOG), `labels --apply` (create/update repo labels), `config init` (writes `.maintainerkit.json`), `dashboard --out` / `demo dashboard --out` (write an HTML file). All writes need a token. See [docs/commands.md](docs/commands.md) for the full command
 reference and [docs/configuration.md](docs/configuration.md) for the
 optional `.maintainerkit.json` config file.
+
+## What's new (v0.3.0)
+
+- Natural watercolor brand: a new line-art squirrel logo and watercolor hero banner replace the geometric mark and Liquid Glass banner; the dashboard header uses the new logo
+- Activity trends (`trends`) and a Trends chart in the dashboard; repo comparison (`compare`); dependency freshness (`deps`); maintainer insights (`insights`) with bus factor and single-maintainer risk
+- Stale cleanup (`stale --close`): dry-run list by default, `--apply` closes with a comment
+- 519 tests passing offline
 
 ## What's new (v0.2.0)
 
@@ -479,15 +490,16 @@ Monday. If a command breaks, this repo feels it first.
 ## Tests
 
 ```sh
-npm test   # 453 tests, node:test, no network
+npm test   # 519 tests, node:test, no network
 ```
 
 ## Roadmap
 
 What shipped and what's planned lives in
 [docs/roadmap.md](docs/roadmap.md) — the short version: everything
-through v0.2.0 is done (dashboard, demo mode, review queue, milestones,
-label sync, achievements, leaderboard, weekly digests, releases). Next
+through v0.3.0 is done (dashboard, demo mode, review queue, milestones,
+label sync, achievements, leaderboard, weekly digests, releases,
+trends, compare, deps, insights, stale close). Next
 up: suggested-reviewer scoring by lines touched, first-response
 comments from `triage --apply`, and support for GitLab-hosted projects.
 

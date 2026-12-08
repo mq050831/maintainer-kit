@@ -7,6 +7,43 @@ on `main`. (No git tags have been published yet — versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
+## [v0.3.0] - 2026-12-08
+
+The release that redrew the brand and added five maintainer capabilities:
+25 commands, an interactive Trends chart in the dashboard, and a test
+suite grown from 453 to 519 tests passing offline.
+
+### Added
+
+- Natural watercolor brand: a new single-line squirrel logo and a
+  watercolor hero banner replace the geometric mark and the Liquid Glass
+  banner; the features strip and the dashboard header logo were remade
+  to match. A new Trends icon (`docs/assets/icons/trends.png`).
+- Activity trends (`trends`): commits, PRs opened, and issues opened
+  per week over the last N weeks (default 8), with ASCII bar charts and
+  a note when the API caps make counts lower bounds. The dashboard
+  gains a Trends section with a grouped canvas bar chart (same data).
+- Repo comparison (`compare`): a side-by-side health table for two
+  repos (health score and areas, open issues/PRs, stale counts, top
+  contributors, median first response, license, CI workflows).
+- Dependency freshness (`deps`): outdated direct dependencies with
+  current / wanted / latest versions and a 0–100 freshness score.
+  Warns instead of reporting clean when the npm registry is
+  unreachable, same as `audit`.
+- Maintainer insights (`insights`): bus factor, contributor
+  concentration (top contributor and top-3 share), single-maintainer
+  risk warning, first-time vs returning contributor ratio.
+- Stale cleanup (`stale --close`): dry run by default, listing exactly
+  what would close; `--apply` posts a short comment and closes the
+  items (needs a token; `--dry-run` always wins over `--apply`).
+
+### Fixed
+
+- `compare`: when the GitHub search API is unavailable, open
+  issue/PR counts now come from the same capped lists as the stale
+  counts, so the table can no longer show fewer open items than stale
+  ones.
+
 ## [v0.2.0] - 2026-12-08
 
 The release that turned a four-command tool into a full maintainer

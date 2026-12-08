@@ -24,6 +24,8 @@ for what each released version actually contains.
 - [x] Offline demo mode (`demo`), achievements (`achievements`), leaderboard (`leaderboard`), `motivate` and daily tips in `--version`
 - [x] Visual identity: logo, hero banner, PNG icon set, and a redesigned dashboard (light + dark themes)
 - [x] Documentation: command reference, configuration guide, design guide, real-world examples, troubleshooting, changelog
+- [x] Natural watercolor brand: line-art squirrel logo, watercolor hero banner, remade features strip, new dashboard header logo
+- [x] Activity trends (`trends`) with a Trends chart in the dashboard; repo comparison (`compare`); dependency freshness (`deps`); maintainer insights (`insights`); stale cleanup (`stale --close`)
 
 ## Planned
 
