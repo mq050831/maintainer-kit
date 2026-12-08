@@ -54,6 +54,8 @@ test('README references the expected PNG brand assets', () => {
   const expected = [
     'docs/assets/logo.png',
     'docs/assets/banner.png',
+    'docs/assets/banner-glass.png',
+    'docs/assets/features-strip.png',
     'docs/assets/icons/review.png',
     'docs/assets/icons/triage.png',
     'docs/assets/icons/release.png',

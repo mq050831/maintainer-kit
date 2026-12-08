@@ -64,7 +64,26 @@ you can see the tool work before pointing it at a real repo. Real output:
 
 Brand assets and palette: see [docs/design.md](docs/design.md).
 
-## Dashboard preview
+## Feature tour
+
+<p align="center">
+  <img src="docs/assets/banner-glass.png" alt="maintainer-kit in the Liquid Glass style — a teal squirrel reading a glass book, with floating glass chart cards" width="100%">
+</p>
+
+The repo's visuals follow Apple's Liquid Glass design language: translucent
+frosted-glass panels with soft refraction and glossy edge highlights,
+floating over a vibrant teal-and-amber gradient on deep navy. The
+squirrel is still the same teal-and-amber mark — only the material
+changed.
+
+<p align="center">
+  <img src="docs/assets/features-strip.png" alt="Six Liquid Glass panels, one per feature area: review, triage, releases, health, achievements, dashboard" width="100%">
+</p>
+
+*Six glass panels, one per feature area — review, triage, releases,
+health, achievements, and the dashboard.*
+
+### The dashboard
 
 The `dashboard` command renders a self-contained static HTML page with
 inline CSS/JS only — no external requests, so it opens from disk or any
@@ -76,12 +95,21 @@ The page is interactive: a theme toggle (light/dark), view tabs
 (Overview / Contributors / Stale / PRs / Activity), stale-list filters,
 contributor sorting, per-card collapse buttons, and Export JSON, Print,
 and Copy summary buttons. The footer records the maintainer-kit version
-and the time the dashboard was generated.
+and the time the dashboard was generated. The dashboard itself is
+styled in the same Liquid Glass language: glass cards over a soft
+gradient, with the teal and amber accents carrying the brand.
 
 | Light theme | Dark theme |
 | --- | --- |
-| <img src="docs/assets/dashboard-screenshot-light.png" alt="maintainer-kit dashboard in the light theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> | <img src="docs/assets/dashboard-screenshot-dark.png" alt="maintainer-kit dashboard in the dark theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> |
-| Light theme — navy text on a light background, teal accents | Dark theme — light text on deep navy, same teal and amber accents |
+| <img src="docs/assets/dashboard-screenshot-light.png" alt="maintainer-kit dashboard in the Liquid Glass style, light theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> | <img src="docs/assets/dashboard-screenshot-dark.png" alt="maintainer-kit dashboard in the Liquid Glass style, dark theme: health gauge, contributor chart, stale items, and recent merged PRs" width="100%"> |
+| Light theme — glass cards on a light gradient, health gauge, view tabs (Overview / Contributors / Stale / PRs / Activity), and Export JSON, Print, and Copy summary buttons under the header | Dark theme — the same glass cards on deep navy, with the "Dark mode" theme toggle in the header switching between the two |
+
+The tabs are live views of the same page:
+
+| Contributors tab | Stale tab |
+| --- | --- |
+| <img src="docs/assets/dashboard-tab-contributors.png" alt="maintainer-kit dashboard, Contributors tab: ranked contributor table with the sort control, glass cards, light theme" width="100%"> | <img src="docs/assets/dashboard-tab-stale.png" alt="maintainer-kit dashboard, Stale tab: stale issues and PRs list with the age and threshold filters, glass cards, light theme" width="100%"> |
+| Contributors tab — ranked contributor table with the sort control (Commits / PRs / Score) and a canvas bar chart | Stale tab — stale issues and PRs with the All / Issues / PRs filters, capped at 25 rows per list |
 
 ```sh
 maintainer-kit dashboard mq050831/maintainer-kit --out dashboard.html
@@ -151,6 +179,48 @@ and only when asked: `triage --apply` (labels),
 `config init` (writes `.maintainerkit.json`),
 `dashboard --out` / `demo dashboard --out` (write an HTML file).
 All writes need a token.
+
+**Can I get machine-readable output?**
+Yes — every command accepts `--json` and prints one JSON object
+instead of Markdown, so you can pipe results into `jq` or another
+tool. The shape is the same data the Markdown renderer uses.
+
+**Can I use it in CI without a token?**
+Yes for public repos: reads work unauthenticated at 60 requests/hour.
+The repo's own workflow (`.github/workflows/maintainer.yml`) passes
+the built-in `GITHUB_TOKEN` secret instead, which raises the limit to
+5,000/hour and is required for the write steps (`triage --apply`,
+`pr-review --comment`). Copy that file into any repo to get the same
+workflow.
+
+**What happens on a repo with more than 1,000 open issues or PRs?**
+List fetches stop at 10 pages × 100 items = 1,000 (GitHub returns
+422 past page 10 on large datasets), so `triage` and `stale` work on
+the 1,000 most recently updated items. `health` counts come from the
+search API where possible and fall back to the capped list fetch —
+saying so in the report — when search refuses a repo. There is no
+flag to page further; it is a GitHub API limit, not a tool setting.
+
+**Does it cache API responses?**
+Only if you ask: set `MAINTAINER_KIT_CACHE_DIR` and GET responses are
+cached for one hour (`MAINTAINER_KIT_CACHE_TTL_MS` overrides the TTL).
+Cache entries are keyed per token, so a response fetched with one
+token is never served to a run using a different token (or none).
+Caching is off by default.
+
+**Does it support GitHub Enterprise?**
+No. The CLI talks to `api.github.com` only; there is no flag or
+environment variable to point it at another host. (The `GitHub`
+client class has a `baseUrl` option in code, for tests — it is not
+exposed through the CLI.)
+
+**Why does demo mode show a fictional repo?**
+`demo` runs against built-in fixture data for `demo/maintainer-kit`
+— merged and open PRs, open issues, commits, health signals, an audit
+report, and existing labels — so the output has exactly the same
+shape as a live run. It is the fastest way to learn the commands,
+check a flag, or paste an example into docs, with no network and no
+token.
 
 ## Who is it for
 
@@ -226,8 +296,8 @@ optional `.maintainerkit.json` config file.
 - Static HTML dashboard (`dashboard`), PR review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
 - Contributor fun: achievements (`achievements`), leaderboard (`leaderboard`), `motivate`, and a daily tip in `--version`
 - Offline demo mode (`demo`) — try every read-only command with no network and no token
-- PNG brand assets (logo, banner, feature icons) and light/dark dashboard screenshots
-- 450 tests, all passing offline
+- PNG brand assets (logo, banner, feature icons) and light/dark dashboard screenshots, plus a Liquid Glass banner (`banner-glass.png`) and features strip (`features-strip.png`)
+- 453 tests passing offline
 
 ## Usage
 
@@ -356,7 +426,7 @@ $ maintainer-kit health mq050831/maintainer-kit
 - PRs: 0 open / 0 closed (0 stale)
 - Median first response: unknown
 - CI workflows: maintainer.yml
-- Contributors counted: 1 (13 commits)
+- Contributors counted: 1 (30 commits)
 
 > Generated by maintainer-kit.
 ```
@@ -409,31 +479,17 @@ Monday. If a command breaks, this repo feels it first.
 ## Tests
 
 ```sh
-npm test   # 450 tests, node:test, no network
+npm test   # 453 tests, node:test, no network
 ```
 
 ## Roadmap
 
-- [x] Changelog file output (`--changelog`) for `release-notes`
-- [x] `npm audit` fix suggestions with breaking-change warnings
-- [x] Stale issue/PR detection (`stale`)
-- [x] Contributor ranking (`contributors`)
-- [x] Repo config file (`.maintainerkit.json`)
-- [x] Repo health scorecard (`health`)
-- [x] Good-first-issue ranking (`first-issue`)
-- [x] `release-notes --write` (prepend to CHANGELOG.md, never duplicates)
-- [x] `pr-review --comment` and `triage --close-duplicates` (opt-in writes)
-- [x] Setup check (`doctor`), config scaffolding (`config init`), weekly digest (`weekly`), GitHub releases (`release`)
-- [x] Annotated-tag support for `--since` (tag objects dereferenced)
-- [x] First-timer detection via commit history on repos with >500 closed PRs
-- [x] `audit` info-severity bucket; risk paths match whole path segments
-- [x] Request timeouts and parallel API calls (max 5 in flight)
-- [x] Static HTML dashboard (`dashboard`), review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
-- [x] Offline demo mode (`demo`), achievements (`achievements`), leaderboard (`leaderboard`), `motivate` and daily tips in `--version`
-- [x] Visual identity: logo, hero banner, PNG icon set, and a redesigned dashboard (light + dark themes)
-- [ ] Suggested-reviewer scoring by lines touched, not just recency
-- [ ] `triage --apply` also posts a first-response comment per priority
-- [ ] Support for GitLab-hosted projects
+What shipped and what's planned lives in
+[docs/roadmap.md](docs/roadmap.md) — the short version: everything
+through v0.2.0 is done (dashboard, demo mode, review queue, milestones,
+label sync, achievements, leaderboard, weekly digests, releases). Next
+up: suggested-reviewer scoring by lines touched, first-response
+comments from `triage --apply`, and support for GitLab-hosted projects.
 
 ## License
 

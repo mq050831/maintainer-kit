@@ -20,6 +20,18 @@ The palette comes from the hero banner (`docs/assets/banner.png`): a
 dark navy background with a teal robot squirrel, amber ears and wrench,
 and light-teal glow details.
 
+## Liquid Glass treatment
+
+Newer visuals (`banner-glass.png`, `features-strip.png`, and the
+dashboard screenshots) use Apple's Liquid Glass design language
+(iOS 26): translucent frosted-glass panels with soft refraction, glossy
+specular edge highlights, and a subtle inner glow, floating over a
+vibrant gradient that blends the brand teal and amber on deep navy.
+The palette does not change — the glass material is the new element.
+Keep the same treatment on any future visual: glass panels, gradient
+backdrop, teal `#14b8a6` and amber `#f59e0b` accents, no text inside
+the artwork itself.
+
 ## PNG asset inventory
 
 All brand assets are PNG files under `docs/assets/`. There are no SVG
@@ -29,6 +41,8 @@ assets anywhere in the project — see the No-SVG rule below.
 | --- | --- |
 | `docs/assets/logo.png` | The logo: a geometric squirrel head in primary teal, with amber inner ears and eyes, a hex-nut nose in amber (the maintainer's tool, in the squirrel's face), and light-teal whiskers. Navy is used only for the pupils, so the mark stays readable on both dark and light backgrounds. README hero, centered, displayed at 120 px. It reads cleanly at 48 px and 128 px; below 48 px prefer the banner or a text wordmark instead. Do not recolor, stretch, or add a background box. The mark is the whole logo — there is no separate wordmark file. |
 | `docs/assets/banner.png` | The hero banner: a dark-navy scene with a teal robot squirrel maintainer and its review queue. README hero, full width, directly under the badge row. |
+| `docs/assets/banner-glass.png` | The Liquid Glass banner variant: the same teal squirrel reading a translucent frosted-glass book, with floating glass chart cards, over a vibrant teal-and-amber gradient on deep navy. README "Feature tour" header. A different composition from `banner.png`, same palette — the glass treatment is the star. |
+| `docs/assets/features-strip.png` | The features illustration strip: six translucent frosted-glass panels in a row — magnifier/check, inbox/tag, version tag, heart/pulse, trophy, dashboard grid — with a small glass squirrel head at the left end, over a teal-and-amber gradient on deep navy. README "Feature tour", above the dashboard gallery. |
 | `docs/assets/icons/review.png` | Review feature icon — magnifier with a check mark. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/triage.png` | Triage feature icon — inbox with a tag. Feature showcase, displayed at 48 px. |
 | `docs/assets/icons/release.png` | Releases feature icon — version tag. Feature showcase, displayed at 48 px. |
@@ -42,8 +56,10 @@ assets anywhere in the project — see the No-SVG rule below.
 | `docs/assets/icons/stale.png` | Stale icon — clock and hourglass. Dashboard stale items. |
 | `docs/assets/icons/prs.png` | Pull-requests icon — branch lines merging at an amber node. Dashboard merged PRs. |
 | `docs/assets/icons-embed/` | Small (48 px logo 96 px) downscaled copies of the logo and icons, used only for base64 embedding in the generated dashboard HTML so the file stays small. Regenerate from the 256 px originals if an icon changes. |
-| `docs/assets/dashboard-screenshot-light.png` | Reference screenshot of a live dashboard (light theme): health gauge, contributor chart, stale items, and recent merged PRs. README "Dashboard preview" gallery. |
-| `docs/assets/dashboard-screenshot-dark.png` | Reference screenshot of a live dashboard (dark theme): same content as the light screenshot. README "Dashboard preview" gallery. |
+| `docs/assets/dashboard-screenshot-light.png` | Reference screenshot of a live dashboard (light theme): health gauge, contributor chart, stale items, and recent merged PRs. README "Feature tour" gallery. |
+| `docs/assets/dashboard-screenshot-dark.png` | Reference screenshot of a live dashboard (dark theme): same content as the light screenshot. README "Feature tour" gallery. |
+| `docs/assets/dashboard-tab-contributors.png` | Reference screenshot of the dashboard Contributors tab (light theme): ranked contributor table with sort control. README "Feature tour". |
+| `docs/assets/dashboard-tab-stale.png` | Reference screenshot of the dashboard Stale tab (light theme): stale issues/PRs with filters. README "Feature tour". |
 
 The six feature icons share one visual language so they read as a set:
 same line style, same teal/amber palette, same proportions. Do not use
@@ -91,11 +107,17 @@ What this means in practice:
 ## Rule: dashboard and README share the palette
 
 The static HTML dashboard (`dashboard` command, `src/dashboard.ts`)
-and the README use the same six hex values above. The dashboard was
-re-themed to this palette: light theme on `#f8fafc` with navy headings
-`#0f172a`, teal `#14b8a6` accents and amber `#f59e0b` highlights, and a
-dark theme via `prefers-color-scheme` on `#0f172a` with `#1e293b` cards
-and `#e2e8f0` text. See "Dashboard" below for the full variable list.
+and the README use the same six hex values above. The dashboard is
+styled in the Liquid Glass language: translucent frosted-glass cards
+(`backdrop-filter: blur(20px) saturate(170%)`) floating over a rich
+colourful mesh-gradient backdrop, with specular inset highlights,
+gradient borders, and a teal → amber → violet → sky accent bar under
+the hero. The theme toggle switches `html[data-theme]` between light
+and dark (default follows `prefers-color-scheme`, choice saved in
+`localStorage`); the dark theme is dark glass (`#0b1120` base) over
+the same mesh deepened to navy. Text stays legible by keeping the
+glass surfaces opaque enough and darkening body text in the light
+theme. See "Dashboard" below for the full variable list.
 
 ## Dashboard
 
@@ -104,14 +126,19 @@ self-contained HTML file: inline CSS and inline JS only, zero external
 requests — no stylesheets, scripts, fonts, or images loaded from the
 network. The design tokens live in one `:root` block; the dark theme
 overrides the same variables inside
-`@media (prefers-color-scheme: dark)`.
+`html[data-theme="dark"]`, set by the theme toggle (default follows
+`prefers-color-scheme`, choice saved in `localStorage`).
 
 ### CSS variables
 
 | Variable | Light | Dark | Role |
 | --- | --- | --- | --- |
-| `--bg` | `#f8fafc` | `#0f172a` | Page background |
-| `--card` | `#ffffff` | `#1e293b` | Section cards |
+| `--bg` | `#f8fafc` | `#0b1120` | Page background base under the mesh |
+| `--mesh` | teal/amber/violet/sky/pink radial gradients over `#e0f2fe → #f0fdfa → #fdf2f8` | same mesh deepened over `#0b1120 → #111c33 → #1a1033` | Colourful backdrop the glass floats over |
+| `--card` | translucent glass gradient (`--glass-hi` → `--glass-bg`) | translucent dark glass gradient | Section cards |
+| `--glass-blur` | `blur(20px) saturate(170%)` | `blur(20px) saturate(170%)` | Frosted-glass filter on cards, tabs, buttons |
+| `--glass-border` | light gradient border | light gradient border | Card/button borders that catch the light |
+| `--glass-specular` | `rgba(255,255,255,0.28)` inset top highlight | `rgba(255,255,255,0.28)` inset top highlight | Specular edge highlight |
 | `--surface-muted` | `#f1f5f9` | `#0f172a` | Table headers, callout background |
 | `--ink` | `#0f172a` | `#e2e8f0` | Headings, scores, labels |
 | `--body` | `#334155` | `#cbd5e1` | Body text |
@@ -125,7 +152,7 @@ overrides the same variables inside
 | `--good` | `#16a34a` | `#4ade80` | Good scores, bars, callouts |
 | `--bad` | `#dc2626` | `#f87171` | Bad scores, gauge (bad), callouts |
 | `--warn` | `#b45309` | `#fbbf24` | Warning text |
-| `--radius` | `12px` | `12px` | Card and canvas corner radius |
+| `--radius` | `20px` | `20px` | Card corner radius (hero `24px`, small elements `14px`) |
 | `--font` | system stack | system stack | `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif` |
 
 Good/bad/warn text colors are lightened in the dark theme so they
@@ -134,14 +161,22 @@ same in both themes.
 
 ### Layout
 
-- Typography scale: `h1` 28 px, `h2` 20 px, `h3` 16 px, body 15 px,
+- Typography scale: `h1` 30 px, `h2` 21 px, `h3` 16 px, body 15 px,
   meta/empty text 13–14 px; line-height 1.55 (headings 1.2–1.35).
 - Spacing scale `--space-1` … `--space-6` (4/8/12/16/24/32 px).
-- Every section is a card: `var(--card)` background, 1 px
-  `var(--border)` border, `var(--radius)` corners, soft shadow.
-- Page background: a subtle dot grid drawn with an inline CSS
-  `radial-gradient` (24 px spacing, teal dots at 13% opacity) — no
-  image file, no external request.
+- Every section is a glass card: translucent gradient background,
+  1 px gradient border, `20px` corners, specular inset top highlight
+  and soft shadow; cards lift and glow slightly on hover.
+- Page background: the `--mesh` gradient (teal, amber, violet, sky,
+  pink radial glows) — no image file, no external request. The glass
+  is translucent enough for the mesh to show through at the edges.
+- Motion: tab panels fade/slide in (`panel-in`, 0.35s), buttons lift
+  on hover and press to `scale(0.97)`, all surfaces cross-fade on
+  theme toggle (0.35s); `prefers-reduced-motion` disables animation.
+- Empty states: a dashed glass panel with the section icon and a
+  friendly message (e.g. "No items stale for 90+ days — nice work!").
+- Print CSS flattens the glass to solid white so the page prints
+  cleanly.
 - Tables: muted header row, `white-space: nowrap` on headers and on
   the first (number) column so issue numbers and dates never wrap
   mid-token; long titles wrap at word boundaries only.
