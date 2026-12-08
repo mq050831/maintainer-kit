@@ -9,16 +9,26 @@
 // logins) is HTML-escaped, and JSON embedded in the inline <script>
 // is escaped so a hostile login or title can never break out of it.
 //
-// Visual design (see docs/design.md): the maintainer-kit brand palette
-// — dark navy #0f172a, teal #14b8a6, amber #f59e0b, light teal #5eead4 —
-// as CSS variables, with a light theme by default and a dark theme via
-// the theme-toggle button (initial choice follows localStorage, then
-// prefers-color-scheme). Section headings carry PNG icons
-// (docs/assets/icons/*.png) embedded as base64 data URIs at generation
-// time; when an icon file is missing a plain CSS letter tile is used
-// instead. There is NO SVG anywhere in the output: the health gauge is
-// a CSS conic-gradient, the charts are <canvas>, and the background
-// pattern is CSS gradients only. There is no emoji anywhere either.
+// Visual design: Apple Liquid Glass (iOS 26) over the maintainer-kit
+// brand palette (see docs/design.md) — dark navy #0f172a, teal
+// #14b8a6, amber #f59e0b, light teal #5eead4 — as CSS variables, with
+// a light theme by default and a dark theme via the theme-toggle
+// button (initial choice follows localStorage, then
+// prefers-color-scheme). Cards are translucent frosted glass
+// (backdrop-filter blur + saturate) floating over a rich, colourful
+// mesh-gradient backdrop, so the translucency is visible in both
+// themes; specular inset highlights and gradient borders catch the
+// light, corners are large, and hover/press states are fluid (subtle
+// lift/scale + glow). Tab switches fade/slide in, and every surface
+// cross-fades its colours when the theme changes. Section headings
+// carry PNG icons (docs/assets/icons/*.png) embedded as base64 data
+// URIs at generation time; when an icon file is missing a plain CSS
+// letter tile is used instead. There is NO SVG anywhere in the
+// output: the health gauge is a CSS conic-gradient, the charts are
+// <canvas>, and the background is CSS gradients only. There is no
+// emoji anywhere either. Contrast comes first: glass surfaces keep
+// enough opacity (and the gauge centre stays near-opaque) that body
+// text stays legible over the mesh in both themes.
 //
 // The dashboard is interactive: theme toggle, view tabs
 // (Overview / Contributors / Stale / PRs / Activity), stale-list
@@ -264,6 +274,15 @@ function sectionHeading(assetsDir: string, iconName: IconName, title: string): s
   return `<h2><span class="section-icon">${iconHtml(assetsDir, iconName, title, 'section-icon-img')}</span>${escapeHtml(title)}</h2>`;
 }
 
+/**
+ * A friendly empty state: the section's PNG icon above the message,
+ * on a dashed glass panel. The message text keeps the wording of the
+ * plain `.empty` paragraphs it replaces, so existing copy still reads.
+ */
+function emptyState(assetsDir: string, iconName: IconName, label: string, text: string): string {
+  return `<div class="empty-state">${iconHtml(assetsDir, iconName, label, 'empty-state-icon')}<p class="empty">${escapeHtml(text)}</p></div>`;
+}
+
 // ---------------------------------------------------------------------------
 // Section builders. Each card has a collapse/expand button with a
 // stable id (collapse-<key>) and a .card-body wrapper the button hides.
@@ -329,7 +348,7 @@ export function contributorRows(
 function contributorsSection(assetsDir: string, contributors: ContributorSummary[], rows: ContributorRow[]): string {
   const top = rows.slice(0, 10);
   const body = top.length === 0
-    ? '<p class="empty">No commits in this window.</p>'
+    ? emptyState(assetsDir, 'contributors', 'Top contributors', 'No commits in this window.')
     : `<canvas id="contributors-chart" width="640" height="240" aria-label="Bar chart of commits per contributor"></canvas>
     <table>
       <thead><tr><th>#</th><th>Contributor</th><th>Commits</th><th>PRs</th><th>Reviews</th><th>Score</th><th>First seen</th><th>Last seen</th></tr></thead>
@@ -356,7 +375,7 @@ function staleSection(assetsDir: string, stale: StaleReport): string {
   const MAX_STALE_ROWS = 25;
   const table = (kind: 'issue' | 'pr', title: string, items: { number: number; title: string; daysStale: number }[], days: number): string => {
     if (items.length === 0) {
-      return `<div class="stale-group" data-stale-kind="${kind}"><h3>${escapeHtml(title)}</h3><p class="empty">No items stale for ${days}+ days.</p></div>`;
+      return `<div class="stale-group" data-stale-kind="${kind}"><h3>${escapeHtml(title)}</h3>${emptyState(assetsDir, 'stale', title, `No items stale for ${days}+ days — nice work!`)}</div>`;
     }
     const shown = items.slice(0, MAX_STALE_ROWS);
     const rows = shown
@@ -391,7 +410,7 @@ function staleSection(assetsDir: string, stale: StaleReport): string {
 
 function prsSection(assetsDir: string, prs: GhPull[]): string {
   if (prs.length === 0) {
-    return `<section class="card" id="card-prs">${cardHead(assetsDir, 'prs', 'prs', 'Recent merged PRs')}<div class="card-body"><p class="empty">No merged PRs in this window.</p></div></section>`;
+    return `<section class="card" id="card-prs">${cardHead(assetsDir, 'prs', 'prs', 'Recent merged PRs')}<div class="card-body">${emptyState(assetsDir, 'prs', 'Recent merged PRs', 'No merged PRs in this window.')}</div></section>`;
   }
   const rows = prs
     .map(
@@ -418,7 +437,7 @@ function auditSection(assetsDir: string, audit: AuditSummary, outdated: Outdated
   const counts = `<p>Vulnerabilities: <strong>${audit.total}</strong> total — critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''}.</p>
     <p>Outdated packages: <strong>${outdated.count}</strong> (${outdated.major.length} major, ${outdated.minor.length} minor).</p>`;
   const vulnList = audit.top.length === 0
-    ? '<p class="empty">No vulnerabilities found.</p>'
+    ? emptyState(assetsDir, 'dashboard', 'Dependency audit', 'No vulnerabilities found.')
     : `<ul>${audit.top.map((v) => `<li><span class="sev ${escapeHtml(v.severity)}">${escapeHtml(v.severity)}</span> <strong>${escapeHtml(v.name)}</strong> — ${escapeHtml(v.title)}</li>`).join('\n')}</ul>`;
   const majorList = outdated.major.length === 0
     ? ''
@@ -442,7 +461,7 @@ function achievementsSection(assetsDir: string, achievements: ContributorAchieve
     .sort((x, y) => y.count - x.count || x.login.localeCompare(y.login) || x.name.localeCompare(y.name))
     .slice(0, 8);
   const body = flat.length === 0
-    ? '<p class="empty">No achievements earned in this window yet.</p>'
+    ? emptyState(assetsDir, 'achievements', 'Achievements preview', 'No achievements earned in this window yet.')
     : `<ul class="badge-list">${flat.map((b) => `<li><span class="badge-dot" aria-hidden="true"></span><strong>${escapeHtml(b.login)}</strong> — ${escapeHtml(b.name)}<span class="muted"> (${escapeHtml(b.description)})</span></li>`).join('\n')}</ul>`;
   return `<section class="card" id="card-achievements">
     ${cardHead(assetsDir, 'achievements', 'achievements', 'Achievements preview')}
@@ -474,15 +493,15 @@ function activitySection(assetsDir: string, prs: GhPull[], reviewers: ReviewerSu
     .sort((a, b) => (b.merged_at ?? '').localeCompare(a.merged_at ?? ''))
     .slice(0, 10);
   const timeline = merged.length === 0
-    ? '<p class="empty">No merged PRs in this window.</p>'
+    ? emptyState(assetsDir, 'activity', 'Activity timeline', 'No merged PRs in this window.')
     : `<ol class="timeline">${merged.map((pr) => `<li><span class="timeline-date">${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</span><span class="timeline-title">#${pr.number} ${escapeHtml(pr.title)}</span><span class="timeline-author muted">by ${escapeHtml(pr.user.login)}</span></li>`).join('\n')}</ol>`;
   const reviewerList = (reviewers ?? []).slice(0, 10);
   const reviewersBody = reviewerList.length === 0
-    ? '<p class="empty">No reviews on the recent merged PRs.</p>'
+    ? emptyState(assetsDir, 'reviewers', 'Top reviewers', 'No reviews on the recent merged PRs.')
     : `<table><thead><tr><th>#</th><th>Reviewer</th><th>Reviews</th></tr></thead><tbody>${reviewerList.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.login)}</td><td>${r.reviews}</td></tr>`).join('\n')}</tbody></table>`;
   const labelList = (labels ?? []).slice(0, 8);
   const labelsBody = labelList.length === 0
-    ? '<p class="empty">No labels on open issues or PRs.</p>'
+    ? emptyState(assetsDir, 'labels', 'Label distribution', 'No labels on open issues or PRs.')
     : `<canvas id="labels-chart" width="640" height="220" aria-label="Bar chart of label distribution"></canvas>`;
   return `<section class="card" id="card-activity">
     ${cardHead(assetsDir, 'activity', 'activity', 'Activity timeline')}
@@ -498,34 +517,41 @@ function activitySection(assetsDir: string, prs: GhPull[], reviewers: ReviewerSu
   </section>`;
 }
 
-// Design system: brand palette as CSS variables (see docs/design.md),
-// typography scale on the system font stack, consistent spacing, card
-// style, and a subtle dot-grid background drawn with inline gradients
-// — no external requests. The dark theme is driven by
-// html[data-theme="dark"], set by the theme-toggle button (initial
-// value from localStorage, else prefers-color-scheme).
+// Design system: Apple Liquid Glass over the brand palette (see
+// docs/design.md). The page background is a rich, colourful mesh of
+// radial gradients (teal, amber, violet, sky, pink) so the frosted
+// glass cards — translucent, blurred, specular-highlighted — read as
+// glass in both themes; the dark theme is the same mesh deepened to
+// navy. Typography scale on the system font stack, consistent
+// spacing, large card radii, and a gradient accent bar under the
+// hero. The dark theme is driven by html[data-theme="dark"], set by
+// the theme-toggle button (initial value from localStorage, else
+// prefers-color-scheme). Print CSS flattens the glass to solid white
+// so the page prints cleanly.
 const CSS = `
 :root {
   --bg: #f8fafc;
   --card: #ffffff;
-  --surface-muted: #f1f5f9;
+  --surface-muted: rgba(255, 255, 255, 0.55);
   --ink: #0f172a;
-  --body: #334155;
-  --muted: #64748b;
-  --border: #e2e8f0;
+  --body: #1e293b;
+  --muted: #475569;
+  --border: rgba(15, 23, 42, 0.12);
   --accent: #14b8a6;
   --accent-light: #5eead4;
   --accent-soft: #ccfbf1;
   --amber: #f59e0b;
   --amber-soft: #fef3c7;
-  --good: #16a34a;
-  --good-soft: #dcfce7;
-  --bad: #dc2626;
-  --bad-soft: #fee2e2;
-  --warn: #b45309;
-  --warn-soft: #ffedd5;
-  --radius: 12px;
-  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --good: #15803d;
+  --good-soft: rgba(22, 163, 74, 0.14);
+  --bad: #b91c1c;
+  --bad-soft: rgba(220, 38, 38, 0.14);
+  --warn: #92400e;
+  --warn-soft: rgba(245, 158, 11, 0.18);
+  --radius: 20px;
+  --radius-sm: 14px;
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-hover: 0 16px 40px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(20, 184, 166, 0.18), 0 0 28px rgba(20, 184, 166, 0.14);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --space-1: 4px;
   --space-2: 8px;
@@ -533,68 +559,98 @@ const CSS = `
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  /* Liquid Glass tokens: translucent surfaces over a colourful mesh. */
+  --glass-bg: rgba(255, 255, 255, 0.58);
+  --glass-hi: rgba(255, 255, 255, 0.80);
+  --glass-border: rgba(255, 255, 255, 0.70);
+  --glass-specular: rgba(255, 255, 255, 0.75);
+  --glass-blur: blur(20px) saturate(170%);
+  --chip-bg: rgba(255, 255, 255, 0.65);
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.55));
+  --gauge-inner: rgba(255, 255, 255, 0.88);
+  --mesh: radial-gradient(1000px 620px at 8% -10%, rgba(94, 234, 212, 0.55), transparent 60%), radial-gradient(900px 560px at 95% -5%, rgba(251, 191, 36, 0.45), transparent 55%), radial-gradient(1100px 700px at 85% 105%, rgba(167, 139, 250, 0.45), transparent 60%), radial-gradient(900px 600px at -5% 100%, rgba(56, 189, 248, 0.45), transparent 55%), radial-gradient(700px 500px at 50% 40%, rgba(244, 114, 182, 0.22), transparent 60%), linear-gradient(180deg, #e0f2fe 0%, #f0fdfa 45%, #fdf2f8 100%);
 }
 html[data-theme="dark"] {
-  --bg: #0f172a;
+  --bg: #0b1120;
   --card: #1e293b;
-  --surface-muted: #0f172a;
-  --ink: #e2e8f0;
-  --body: #cbd5e1;
-  --muted: #94a3b8;
-  --border: #334155;
-  --accent-soft: #134e4a;
-  --amber-soft: #451a03;
+  --surface-muted: rgba(255, 255, 255, 0.07);
+  --ink: #f1f5f9;
+  --body: #e2e8f0;
+  --muted: #b6c2d2;
+  --border: rgba(255, 255, 255, 0.14);
+  --accent-soft: rgba(20, 184, 166, 0.22);
+  --amber-soft: rgba(245, 158, 11, 0.20);
   --good: #4ade80;
-  --good-soft: #14532d;
+  --good-soft: rgba(74, 222, 128, 0.16);
   --bad: #f87171;
-  --bad-soft: #450a0a;
+  --bad-soft: rgba(248, 113, 113, 0.16);
   --warn: #fbbf24;
-  --warn-soft: #431407;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
+  --warn-soft: rgba(251, 191, 36, 0.18);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(94, 234, 212, 0.22), 0 0 28px rgba(20, 184, 166, 0.20);
+  --glass-bg: rgba(30, 41, 59, 0.48);
+  --glass-hi: rgba(148, 163, 184, 0.16);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-specular: rgba(255, 255, 255, 0.16);
+  --chip-bg: rgba(255, 255, 255, 0.10);
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  --gauge-inner: rgba(11, 17, 32, 0.88);
+  --mesh: radial-gradient(1000px 620px at 8% -10%, rgba(20, 184, 166, 0.50), transparent 60%), radial-gradient(900px 560px at 95% -5%, rgba(245, 158, 11, 0.38), transparent 55%), radial-gradient(1100px 700px at 85% 105%, rgba(139, 92, 246, 0.48), transparent 60%), radial-gradient(900px 600px at -5% 100%, rgba(14, 165, 233, 0.42), transparent 55%), radial-gradient(700px 500px at 50% 40%, rgba(236, 72, 153, 0.28), transparent 60%), linear-gradient(180deg, #0b1120 0%, #111c33 50%, #1a1033 100%);
 }
 html[data-theme="dark"] .sev.low { background: #1e3a8a; color: #bfdbfe; }
 * { box-sizing: border-box; }
-body { font-family: var(--font); font-size: 15px; line-height: 1.55; max-width: 960px; margin: 0 auto; padding: var(--space-5); color: var(--body); background-color: var(--bg); background-image: radial-gradient(circle, rgba(20, 184, 166, 0.13) 1px, transparent 1.4px); background-size: 24px 24px; }
-header.hero { display: flex; gap: var(--space-4); align-items: center; margin-bottom: var(--space-5); padding: var(--space-5); border-radius: var(--radius); background: linear-gradient(135deg, #0f172a 0%, #134e4a 62%, #0f766e 100%); color: #e2e8f0; box-shadow: var(--shadow); }
+body { font-family: var(--font); font-size: 15px; line-height: 1.55; max-width: 960px; margin: 0 auto; padding: var(--space-5); color: var(--body); background-color: var(--bg); background-image: var(--mesh); }
+/* Theme changes cross-fade instead of snapping: every surface animates
+ * its colours, so the theme toggle feels like the glass re-tinting. */
+body, header.hero, section.card, .btn, .tab, .collapse-btn, th, td, .callout, canvas, .empty-state, footer, .cmd-list code { transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease, box-shadow 0.3s ease, transform 0.25s ease; }
+header.hero { display: flex; gap: var(--space-4); align-items: center; margin-bottom: var(--space-3); padding: var(--space-5); border-radius: 24px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.86) 0%, rgba(19, 78, 74, 0.78) 62%, rgba(13, 148, 136, 0.72) 100%); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(15, 23, 42, 0.28); color: #e2e8f0; }
+.accent-bar { height: 6px; border-radius: 999px; margin: 0 8px var(--space-5); background: linear-gradient(90deg, #14b8a6, #5eead4 22%, #f59e0b 48%, #a78bfa 74%, #38bdf8); box-shadow: 0 0 18px rgba(20, 184, 166, 0.45), 0 2px 8px rgba(15, 23, 42, 0.12); }
 .logo-img { flex: none; width: 48px; height: 48px; border-radius: 12px; object-fit: cover; background: #0f172a; }
 .header-text { min-width: 0; flex: 1; }
-h1 { font-size: 28px; line-height: 1.2; margin: 0 0 var(--space-1); color: #ffffff; overflow-wrap: anywhere; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 var(--space-1); color: #ffffff; overflow-wrap: anywhere; letter-spacing: -0.01em; }
 .repo-desc { font-size: 15px; margin: 0 0 var(--space-2); color: #cbd5e1; }
 .meta { color: #94a3b8; font-size: 14px; margin: 0; }
-h2 { font-size: 20px; line-height: 1.3; margin: 0; color: var(--ink); display: flex; align-items: center; gap: 10px; }
+h2 { font-size: 21px; line-height: 1.3; margin: 0; color: var(--ink); display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
 h3 { font-size: 16px; line-height: 1.35; margin: var(--space-4) 0 var(--space-2); color: var(--ink); }
 p { margin: 0 0 var(--space-3); }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: var(--space-4); padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: var(--space-4); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .card-head h2 { border: 0; padding: 0; margin: 0; }
-section.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px var(--space-5); margin-bottom: var(--space-5); }
+section.card { background: linear-gradient(135deg, var(--glass-hi), var(--glass-bg) 55%); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); border-radius: var(--radius); box-shadow: inset 0 1px 0 var(--glass-specular), inset 0 -1px 0 rgba(255, 255, 255, 0.05), var(--shadow); padding: 20px var(--space-5); margin-bottom: var(--space-5); transition: transform 0.25s ease, box-shadow 0.3s ease, background-color 0.35s ease, border-color 0.35s ease; }
+section.card:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 var(--glass-specular), inset 0 -1px 0 rgba(255, 255, 255, 0.05), var(--shadow-hover); }
 section.card.collapsed .card-body { display: none; }
 section.card.collapsed .card-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
-.section-icon { color: var(--accent); flex: none; display: inline-flex; align-items: center; }
+.section-icon { color: var(--accent); flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 4px; border-radius: 10px; background: var(--chip-bg); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 var(--glass-specular), 0 2px 6px rgba(15, 23, 42, 0.08); }
 .section-icon-img { display: block; width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }
 .icon-tile { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--tile-bg, #64748b); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; }
 .icon-tile.logo-img { width: 48px; height: 48px; border-radius: 12px; font-size: 24px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
-th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
 th { background: var(--surface-muted); color: var(--ink); white-space: nowrap; }
 td { overflow-wrap: break-word; }
 td:first-child { white-space: nowrap; }
+tbody tr { transition: background-color 0.2s ease; }
+tbody tr:hover { background: rgba(20, 184, 166, 0.08); }
 .muted { color: var(--muted); }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-.bar { background: var(--border); border-radius: 4px; height: 12px; flex: 1; overflow: hidden; }
+.bar { background: var(--border); border-radius: 4px; height: 12px; flex: 1; overflow: hidden; box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.10); }
 .bar-fill { height: 100%; border-radius: 4px; }
 .bar-fill.good { background: var(--good); } .bar-fill.warn { background: var(--amber); } .bar-fill.bad { background: var(--bad); }
-.callout { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--muted); background: var(--surface-muted); color: var(--body); }
+.callout { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); border-left: 4px solid var(--muted); background: var(--surface-muted); color: var(--body); -webkit-backdrop-filter: blur(10px) saturate(140%); backdrop-filter: blur(10px) saturate(140%); }
 .callout-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: currentColor; margin-top: 5px; }
 .callout.good { background: var(--good-soft); border-left-color: var(--good); }
 .callout.warn { background: var(--warn-soft); border-left-color: var(--amber); }
 .callout.bad { background: var(--bad-soft); border-left-color: var(--bad); }
 .empty { color: var(--muted); font-style: italic; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: var(--space-5) var(--space-4); border-radius: var(--radius-sm); background: var(--surface-muted); border: 1px dashed var(--border); }
+.empty-state-icon { display: block; width: 40px; height: 40px; object-fit: contain; border-radius: 10px; opacity: 0.9; }
+.icon-tile.empty-state-icon { width: 40px; height: 40px; border-radius: 10px; font-size: 20px; }
+.empty-state .empty { margin: 0; font-style: normal; font-size: 15px; }
 .health-wrap { display: flex; gap: var(--space-5); align-items: flex-start; flex-wrap: wrap; }
-.gauge { width: 160px; height: 160px; flex: none; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--gauge-color) calc(var(--gpct) * 1%), var(--border) 0deg); }
+.gauge { width: 160px; height: 160px; flex: none; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--gauge-color) calc(var(--gpct) * 1%), var(--border) 0deg); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12), inset 0 1px 0 var(--glass-specular); }
 .gauge.tone-good { --gauge-color: var(--accent); }
 .gauge.tone-warn { --gauge-color: var(--amber); }
 .gauge.tone-bad { --gauge-color: var(--bad); }
-.gauge-inner { width: 118px; height: 118px; border-radius: 50%; background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.gauge-inner { width: 118px; height: 118px; border-radius: 50%; background: var(--gauge-inner); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .gauge-num { font-size: 34px; font-weight: 700; line-height: 1.1; color: var(--ink); }
 .gauge-sub { font-size: 13px; color: var(--muted); }
 .health-areas { flex: 1; min-width: 280px; }
@@ -606,25 +662,29 @@ td:first-child { white-space: nowrap; }
 .sev.critical { background: var(--bad-soft); color: var(--bad); } .sev.high { background: var(--warn-soft); color: var(--warn); }
 .sev.moderate { background: var(--amber-soft); color: var(--warn); } .sev.low { background: #dbeafe; color: #1e40af; }
 .sev.info { background: var(--surface-muted); color: var(--muted); }
-canvas { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); display: block; margin-bottom: var(--space-4); }
+canvas { max-width: 100%; height: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: linear-gradient(135deg, var(--glass-hi), var(--glass-bg)); -webkit-backdrop-filter: blur(12px) saturate(150%); backdrop-filter: blur(12px) saturate(150%); box-shadow: inset 0 1px 0 var(--glass-specular); display: block; margin-bottom: var(--space-4); }
 footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: var(--space-3); }
-.btn { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--ink); cursor: pointer; }
-.btn:hover { border-color: var(--accent); }
-.btn-small { padding: 5px 10px; font-size: 13px; }
-.btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--glass-border); background: var(--btn-bg); -webkit-backdrop-filter: blur(12px) saturate(150%); backdrop-filter: blur(12px) saturate(150%); color: var(--ink); cursor: pointer; box-shadow: inset 0 1px 0 var(--glass-specular), 0 2px 8px rgba(15, 23, 42, 0.08); transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease, background-color 0.3s ease, color 0.25s ease; }
+.btn:hover { transform: translateY(-1px); border-color: var(--accent); box-shadow: inset 0 1px 0 var(--glass-specular), 0 6px 16px rgba(15, 23, 42, 0.12), 0 0 16px rgba(20, 184, 166, 0.28); }
+.btn:active { transform: translateY(0) scale(0.97); }
+.btn-small { padding: 5px 10px; font-size: 13px; border-radius: 9px; }
+.btn.active { background: linear-gradient(135deg, #14b8a6, #0d9488); border-color: transparent; color: #fff; box-shadow: 0 4px 14px rgba(20, 184, 166, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: var(--space-4); }
 .btn-label { font-size: 13px; font-weight: 600; color: var(--muted); }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: var(--space-4); }
 .toolbar .spacer { flex: 1; }
 #copy-status { font-size: 13px; color: var(--good); min-width: 70px; }
-.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: var(--space-5); border-bottom: 2px solid var(--border); }
-.tab { font: inherit; font-size: 15px; font-weight: 600; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); cursor: pointer; margin-bottom: -2px; }
-.tab:hover { color: var(--ink); }
-.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: var(--space-5); padding: 6px; border-radius: 16px; background: linear-gradient(135deg, var(--glass-hi), var(--glass-bg)); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 var(--glass-specular), var(--shadow); }
+.tab { font: inherit; font-size: 15px; font-weight: 600; padding: 10px 16px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; transition: color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease; }
+.tab:hover { color: var(--ink); background: rgba(20, 184, 166, 0.10); }
+.tab:active { transform: scale(0.97); }
+.tab.active { color: #fff; background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 4px 12px rgba(20, 184, 166, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .panel { display: none; }
-.panel.active { display: block; }
-.collapse-btn { flex: none; font: inherit; font-size: 18px; line-height: 1; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; }
-.collapse-btn:hover { border-color: var(--accent); color: var(--accent); }
+.panel.active { display: block; animation: panel-in 0.35s ease both; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.collapse-btn { flex: none; font: inherit; font-size: 18px; line-height: 1; width: 28px; height: 28px; border-radius: 9px; border: 1px solid var(--glass-border); background: var(--btn-bg); color: var(--muted); cursor: pointer; box-shadow: inset 0 1px 0 var(--glass-specular); transition: transform 0.2s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease; }
+.collapse-btn:hover { border-color: var(--accent); color: var(--accent); transform: scale(1.06); }
+.collapse-btn:active { transform: scale(0.94); }
 #theme-toggle { flex: none; }
 .stale-group.hidden { display: none; }
 .timeline { list-style: none; margin: 0; padding: 0; }
@@ -647,13 +707,17 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--borde
   .gauge { width: 132px; height: 132px; }
   .gauge-inner { width: 96px; height: 96px; }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 @media print {
-  body { background: #fff; padding: 0; max-width: none; }
+  body { background: #fff; background-image: none; padding: 0; max-width: none; }
   .toolbar, .tabs, .collapse-btn, #theme-toggle { display: none !important; }
   .panel { display: block !important; }
   section.card.collapsed .card-body { display: block !important; }
-  section.card { box-shadow: none; break-inside: avoid; }
-  header.hero { box-shadow: none; }
+  section.card { box-shadow: none; break-inside: avoid; background: #fff !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  header.hero { box-shadow: none; background: #0f172a !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .accent-bar { display: none !important; }
 }
 `;
 
@@ -926,6 +990,7 @@ ${description}
 </div>
 <button type="button" class="btn" id="theme-toggle" aria-label="Toggle dark mode">Dark mode</button>
 </header>
+<div class="accent-bar" aria-hidden="true"></div>
 <div class="toolbar" role="toolbar" aria-label="Dashboard actions">
   <button type="button" class="btn" id="export-json">Export JSON</button>
   <button type="button" class="btn" id="print-btn">Print / Save as PDF</button>

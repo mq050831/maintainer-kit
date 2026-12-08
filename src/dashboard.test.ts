@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parseAudit, parseOutdated } from './audit.js';
@@ -311,7 +312,7 @@ test('contributors icon falls back to achievements.png when contributors.png is 
   }
 });
 
-test('design system: light and dark theme CSS variables, dot-grid background, cards', () => {
+test('design system: light and dark theme CSS variables, colourful mesh backdrop, glass cards', () => {
   const html = renderDashboard(data());
   // Light theme (default).
   assert.ok(html.includes('--bg: #f8fafc'), 'light background');
@@ -321,17 +322,70 @@ test('design system: light and dark theme CSS variables, dot-grid background, ca
   assert.ok(html.includes('--amber: #f59e0b'), 'amber highlight');
   // Dark theme is driven by html[data-theme="dark"] (theme toggle).
   assert.match(html, /html\[data-theme="dark"\] \{/);
-  assert.ok(html.includes('--bg: #0f172a'), 'dark background');
+  assert.ok(html.includes('--bg: #0b1120'), 'dark background');
   assert.ok(html.includes('--card: #1e293b'), 'dark cards');
-  assert.ok(html.includes('--ink: #e2e8f0'), 'dark text');
-  // Subtle dot-grid background, drawn inline — no external image.
-  assert.match(html, /background-image: radial-gradient\(circle/);
-  // Sections are cards with the design-system radius and shadow.
-  assert.ok(html.includes('--radius: 12px'), 'card radius variable');
-  assert.match(html, /section\.card \{[^}]*border-radius: var\(--radius\)/);
-  assert.match(html, /section\.card \{[^}]*box-shadow: var\(--shadow\)/);
-  // Gradient header.
-  assert.match(html, /header\.hero \{[^}]*background: linear-gradient\(135deg/);
+  assert.ok(html.includes('--ink: #f1f5f9'), 'dark text');
+  // Liquid Glass: the page background is a rich, colourful mesh, not a
+  // flat colour — teal, amber, violet, sky and pink glows over a tint.
+  assert.match(html, /--mesh: radial-gradient\(/, 'mesh backdrop variable');
+  const mesh = html.match(/--mesh: ([^;]+);/)?.[1] ?? '';
+  assert.ok((mesh.match(/radial-gradient/g) ?? []).length >= 4, 'mesh has several colour glows');
+  assert.match(mesh, /rgba\(94, 234, 212/, 'mesh has a teal glow');
+  assert.match(mesh, /rgba\(167, 139, 250/, 'mesh has a violet glow');
+  assert.ok(html.includes('background-image: var(--mesh)'), 'body uses the mesh');
+  // Cards are frosted glass: translucent, blurred, specular highlight.
+  assert.ok(html.includes('--glass-bg: rgba(255, 255, 255, 0.58)'), 'light glass surface');
+  assert.ok(html.includes('--glass-blur: blur(20px) saturate(170%)'), 'glass blur + saturate');
+  assert.match(html, /section\.card \{[^}]*backdrop-filter: var\(--glass-blur\)/, 'cards blur the backdrop');
+  assert.match(html, /section\.card \{[^}]*border-radius: var\(--radius\)/, 'cards use the design radius');
+  assert.match(html, /section\.card \{[^}]*box-shadow: inset 0 1px 0 var\(--glass-specular\)/, 'cards have a specular top edge');
+  assert.ok(html.includes('--radius: 20px'), 'large glass corner radius');
+  // Gradient header + accent bar.
+  assert.match(html, /header\.hero \{[^}]*background: linear-gradient\(135deg/, 'glass hero');
+  assert.match(html, /\.accent-bar \{[^}]*background: linear-gradient\(90deg, #14b8a6/, 'gradient accent bar under the header');
+  assert.ok(html.includes('<div class="accent-bar"'), 'accent bar rendered');
+});
+
+test('Liquid Glass motion: panel fade/slide, hover lift, theme cross-fade, reduced motion', () => {
+  const html = renderDashboard(data());
+  assert.match(html, /@keyframes panel-in \{ from \{ opacity: 0; transform: translateY\(10px\); \} to \{ opacity: 1; transform: translateY\(0\); \} \}/, 'tab panels fade/slide in');
+  assert.match(html, /\.panel\.active \{[^}]*animation: panel-in 0\.35s ease both/, 'active panel animates');
+  assert.match(html, /section\.card:hover \{[^}]*transform: translateY\(-2px\)/, 'cards lift on hover');
+  assert.match(html, /\.btn:hover \{[^}]*transform: translateY\(-1px\)/, 'buttons lift on hover');
+  assert.match(html, /\.btn:active \{[^}]*transform: translateY\(0\) scale\(0\.97\)/, 'buttons press down');
+  assert.match(html, /\.tab\.active \{[^}]*background: linear-gradient\(135deg, #14b8a6, #0d9488\)/, 'active tab is a teal glass pill');
+  // Theme toggle cross-fades surfaces instead of snapping.
+  assert.match(html, /transition: background-color 0\.35s ease, color 0\.35s ease, border-color 0\.35s ease/, 'theme colours transition');
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{/, 'reduced-motion disables animation');
+});
+
+test('empty states are icon panels with friendly copy', () => {
+  const html = renderDashboard(data({
+    health: scoreHealth(healthInputs({
+      hasReadme: false, hasLicense: false, hasContributing: false, hasCodeOfConduct: false,
+      ciWorkflows: [], hasIssueTemplates: false, hasPrTemplate: false,
+      openIssues: 0, closedIssues: 0, openPRs: 0, closedPRs: 0,
+      staleIssues: 0, stalePRs: 0, contributorCommitCounts: [], medianFirstResponseHours: null,
+    })),
+    stale: { issues: [], prs: [], daysIssue: 90, daysPR: 30 },
+    contributors: [],
+    recentMergedPRs: [],
+    audit: parseAudit({}),
+    outdated: parseOutdated({}),
+    prCounts: {},
+    reviewers: [],
+    labels: [],
+    achievements: [],
+  }));
+  assert.match(html, /<div class="empty-state">/, 'empty states use the panel markup');
+  assert.match(html, /class="empty-state-icon"/, 'empty states carry an icon');
+  assert.match(html, /No items stale for 90\+ days — nice work!/, 'stale empty state is friendly');
+  assert.match(html, /No commits in this window\./);
+  assert.match(html, /No merged PRs in this window\./);
+  assert.match(html, /No vulnerabilities found\./);
+  assert.match(html, /No achievements earned in this window yet\./);
+  assert.match(html, /No reviews on the recent merged PRs\./);
+  assert.match(html, /No labels on open issues or PRs\./);
 });
 
 test('health gauge uses the palette: teal good, amber warn, red bad', () => {
@@ -471,4 +525,243 @@ test('contributorRows merges commits, PRs, reviews into a leaderboard score', ()
   assert.equal(rows[0].reviews, 2);
   assert.equal(rows[0].score, 50 * 1 + 3 * 5 + 2 * 2, 'score = commits + 5/PR + 2/review');
   assert.equal(rows[1].score, 30 * 1 + 1 * 5 + 0);
+});
+
+// --- Headless Chromium checks (CDP) ---------------------------------------
+// The dashboard is interactive; static string tests cannot prove the
+// controls work. These tests drive a real headless Chromium over the
+// Chrome DevTools Protocol using only Node built-ins (the global
+// WebSocket client + fetch): no Playwright/puppeteer dependency is
+// added to the repo. They skip when no headless Chromium is installed
+// (e.g. CI without a browser); point CHROME_HEADLESS_SHELL at a
+// chrome-headless-shell (or full Chromium) binary to run them.
+
+/** Locate a headless Chromium: env override, then the Playwright cache. */
+function findHeadlessChrome(): string | null {
+  const candidates: string[] = [];
+  if (process.env.CHROME_HEADLESS_SHELL) candidates.push(process.env.CHROME_HEADLESS_SHELL);
+  const cache = join(homedir(), '.cache', 'ms-playwright');
+  try {
+    // Prefer the headless shell (needs no X server) over full Chromium.
+    const entries = readdirSync(cache).sort();
+    for (const entry of entries) {
+      if (entry.startsWith('chromium_headless_shell-')) {
+        candidates.push(join(cache, entry, 'chrome-headless-shell-linux64', 'chrome-headless-shell'));
+      }
+    }
+    for (const entry of entries) {
+      if (entry.startsWith('chromium-')) {
+        candidates.push(join(cache, entry, 'chrome-linux', 'chrome'));
+      }
+    }
+  } catch {
+    // No Playwright cache — fall through to the env override only.
+  }
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
+
+interface CdpMessage {
+  id?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+  // CDP wraps every call's payload one level deep: Runtime.evaluate
+  // returns { result: { value }, exceptionDetails }, Page methods
+  // return their own fields — hence the index signature.
+  result?: {
+    result?: { value?: unknown };
+    exceptionDetails?: { text?: string; exception?: { description?: string } };
+    [key: string]: unknown;
+  };
+  error?: { message: string };
+}
+
+/** Minimal CDP client over a WebSocket: send/receive + event waits. */
+class CdpSession {
+  private ws: WebSocket;
+  private nextId = 1;
+  private pending = new Map<number, { resolve: (v: CdpMessage['result']) => void; reject: (e: Error) => void }>();
+  private eventWaiters: Array<{ method: string; resolve: (params: unknown) => void }> = [];
+
+  constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String((ev as MessageEvent).data)) as CdpMessage;
+      if (typeof msg.id === 'number') {
+        const p = this.pending.get(msg.id);
+        if (p) {
+          this.pending.delete(msg.id);
+          if (msg.error) p.reject(new Error(msg.error.message));
+          else p.resolve(msg.result);
+        }
+      } else if (msg.method) {
+        for (let i = this.eventWaiters.length - 1; i >= 0; i--) {
+          if (this.eventWaiters[i].method === msg.method) {
+            const [w] = this.eventWaiters.splice(i, 1);
+            w.resolve(msg.params);
+          }
+        }
+      }
+    });
+  }
+
+  send(method: string, params: Record<string, unknown> = {}): Promise<CdpMessage['result']> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  waitForEvent(method: string, timeoutMs = 20000): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`timed out waiting for ${method}`)), timeoutMs);
+      this.eventWaiters.push({
+        method,
+        resolve: (p) => {
+          clearTimeout(timer);
+          resolve(p);
+        },
+      });
+    });
+  }
+
+  async evaluate(expression: string): Promise<unknown> {
+    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    const details = r?.exceptionDetails;
+    if (details) {
+      throw new Error(`page JS threw: ${details.exception?.description ?? details.text ?? 'unknown error'}`);
+    }
+    return r?.result?.value;
+  }
+}
+
+interface ChromeHandle {
+  proc: ChildProcess;
+  session: CdpSession;
+  close: () => Promise<void>;
+}
+
+async function launchHeadlessChrome(chromePath: string, profileDir: string): Promise<ChromeHandle> {
+  const args = ['--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, 'about:blank'];
+  // Full Chromium needs an explicit headless flag (no X server here);
+  // the headless shell is headless by construction.
+  if (chromePath.includes('chrome-linux')) args.unshift('--headless=new');
+  const proc = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  const wsUrl = await new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('chrome did not print a DevTools URL')), 20000);
+    proc.stderr?.on('data', (d: Buffer) => {
+      stderr += d.toString();
+      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    });
+    proc.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`chrome exited early with code ${code}: ${stderr.slice(-500)}`));
+    });
+  });
+  const port = new URL(wsUrl).port;
+  const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{
+    type: string;
+    webSocketDebuggerUrl: string;
+  }>;
+  const page = targets.find((t) => t.type === 'page');
+  assert.ok(page, 'a page target exists');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve());
+    ws.addEventListener('error', () => reject(new Error('CDP websocket failed to connect')));
+  });
+  const session = new CdpSession(ws);
+  await session.send('Page.enable');
+  await session.send('Runtime.enable');
+  return {
+    proc,
+    session,
+    close: async () => {
+      try {
+        ws.close();
+      } catch {
+        // Already closed.
+      }
+      proc.kill('SIGKILL');
+    },
+  };
+}
+
+const chromePath = findHeadlessChrome();
+
+test('headless Chromium: glass renders, theme toggle, tabs, filters, sort, collapse all work', { skip: !chromePath }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-dash-headless-'));
+  try {
+    const html = renderDashboard(data({
+      // Bob leads on PRs but trails on commits, so sorting by PRs must
+      // reorder the table (alice first by commits, bob first by PRs).
+      prCounts: { alice: 1, bob: 5 },
+      stale: {
+        issues: [{ number: 9, title: 'Old bug', daysStale: 95 }],
+        prs: [{ number: 12, title: 'Old PR', daysStale: 40 }],
+        daysIssue: 90,
+        daysPR: 30,
+      },
+    }));
+    const file = join(dir, 'dashboard.html');
+    writeFileSync(file, html);
+    const chrome = await launchHeadlessChrome(chromePath!, dir);
+    try {
+      const { session } = chrome;
+      await session.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+      const loaded = session.waitForEvent('Page.loadEventFired');
+      await session.send('Page.navigate', { url: `file://${file}` });
+      await loaded;
+      await new Promise((r) => setTimeout(r, 400)); // inline JS runs, charts draw
+      // The glass is really applied: backdrop-filter computes to a blur.
+      const filter = await session.evaluate(`getComputedStyle(document.querySelector('section.card')).backdropFilter`);
+      assert.notEqual(filter, 'none', `card backdrop-filter should be a blur, got ${filter}`);
+      assert.match(String(filter), /blur\(/);
+      // Theme toggle flips the theme both ways.
+      assert.equal(await session.evaluate(`document.documentElement.getAttribute('data-theme')`), 'light');
+      await session.evaluate(`document.getElementById('theme-toggle').click()`);
+      assert.equal(await session.evaluate(`document.documentElement.getAttribute('data-theme')`), 'dark');
+      await session.evaluate(`document.getElementById('theme-toggle').click()`);
+      assert.equal(await session.evaluate(`document.documentElement.getAttribute('data-theme')`), 'light');
+      // Tabs switch panels.
+      await session.evaluate(`document.getElementById('tab-stale').click()`);
+      assert.equal(await session.evaluate(`document.getElementById('panel-stale').classList.contains('active')`), true);
+      assert.equal(await session.evaluate(`document.getElementById('panel-overview').classList.contains('active')`), false);
+      // Stale filters hide/show the matching group.
+      await session.evaluate(`document.getElementById('filter-issues').click()`);
+      assert.equal(await session.evaluate(`document.querySelector('.stale-group[data-stale-kind="pr"]').classList.contains('hidden')`), true);
+      assert.equal(await session.evaluate(`document.querySelector('.stale-group[data-stale-kind="issue"]').classList.contains('hidden')`), false);
+      await session.evaluate(`document.getElementById('filter-all').click()`);
+      assert.equal(await session.evaluate(`document.querySelector('.stale-group[data-stale-kind="pr"]').classList.contains('hidden')`), false);
+      // Contributor sort reorders the table.
+      await session.evaluate(`document.getElementById('tab-contributors').click()`);
+      assert.equal(await session.evaluate(`document.querySelector('#contributors-body tr td:nth-child(2)').textContent`), 'alice');
+      await session.evaluate(`document.getElementById('sort-prs').click()`);
+      assert.equal(await session.evaluate(`document.querySelector('#contributors-body tr td:nth-child(2)').textContent`), 'bob');
+      // Collapse hides the card body, and expands again.
+      await session.evaluate(`document.getElementById('tab-overview').click()`);
+      await session.evaluate(`document.getElementById('collapse-health').click()`);
+      assert.equal(await session.evaluate(`document.getElementById('card-health').classList.contains('collapsed')`), true);
+      await session.evaluate(`document.getElementById('collapse-health').click()`);
+      assert.equal(await session.evaluate(`document.getElementById('card-health').classList.contains('collapsed')`), false);
+      // Export / copy buttons are wired and do not throw on click.
+      await session.evaluate(`document.getElementById('export-json').click(); document.getElementById('copy-summary').click(); 'ok'`);
+    } finally {
+      await chrome.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
