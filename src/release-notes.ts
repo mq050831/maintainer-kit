@@ -3,7 +3,7 @@
 // Also tracks contributors, breaking changes, first-time contributors,
 // a compare link, and can render a Keep-a-Changelog-style section.
 
-import type { GhPull } from './github.js';
+import type { GhCommit, GhPull } from './github.js';
 
 export interface ReleaseNotes {
   version: string;
@@ -31,6 +31,33 @@ export interface GroupPullsOptions {
 function entry(pr: GhPull): string {
   // pr.user is null for deleted/ghost accounts; never throw on it.
   return `- ${pr.title} (#${pr.number}) by @${pr.user?.login ?? 'ghost'}`;
+}
+
+/**
+ * Logins of commits authored on or before `sinceDate` (ISO date string).
+ * Second source for the previous-contributor set: `mergedPulls` caps at
+ * 5 pages / 500 PRs, so on big repos a contributor whose only PR is
+ * beyond the cap would wrongly look like a first-timer — unless they
+ * also have an old commit, which this catches. Callers union the result
+ * with the logins from merged PRs and pass that set to `groupPulls`.
+ * Commits with no GitHub login (null author) or an unparseable date are
+ * skipped: they cannot be attributed to a PR author. The `<=` cutoff
+ * matches the PR side, where a PR merged at exactly the tag instant is
+ * not counted as merged after it.
+ */
+export function previousContributorsFromCommits(commits: GhCommit[], sinceDate: string): Set<string> {
+  const out = new Set<string>();
+  const sinceMs = Date.parse(sinceDate);
+  if (Number.isNaN(sinceMs)) return out;
+  for (const c of commits) {
+    const login = c.author?.login;
+    const date = c.commit?.author?.date;
+    if (!login || !date) continue;
+    const ms = Date.parse(date);
+    if (Number.isNaN(ms)) continue;
+    if (ms <= sinceMs) out.add(login);
+  }
+  return out;
 }
 
 /** True when a PR is a breaking change: `breaking-change` label, a

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { summarizePull, reviewToMarkdown } from './pr-review.js';
+import { summarizePull, reviewToMarkdown, isRiskPath } from './pr-review.js';
 import type { GhFile, GhPull } from './github.js';
 
 function pr(over: Partial<GhPull> = {}): GhPull {
@@ -24,6 +24,33 @@ test('auth file change is high risk', () => {
   const r = summarizePull(pr(), [file('src/auth/session.ts')], []);
   assert.equal(r.risk, 'high');
   assert.ok(r.risks.some((x) => x.area === 'security-sensitive'));
+});
+
+test('risk paths match whole path segments, not substrings', () => {
+  // `auth` is a segment here, so it matches.
+  const hit = summarizePull(pr(), [file('src/auth/session.ts')], []);
+  assert.ok(hit.risks.some((x) => x.area === 'security-sensitive'));
+  // `author` is a different segment: `auth` must not match `author.ts`
+  // or anything under `src/author/`.
+  const authorFile = summarizePull(pr(), [file('author.ts')], []);
+  assert.ok(!authorFile.risks.some((x) => x.area === 'security-sensitive'));
+  const authorDir = summarizePull(pr(), [file('src/author/bio.ts')], []);
+  assert.ok(!authorDir.risks.some((x) => x.area === 'security-sensitive'));
+  // `-` splits segments, so `crypto` matches `crypto-utils.ts`.
+  const cryptoFile = summarizePull(pr(), [file('crypto-utils.ts')], []);
+  assert.ok(cryptoFile.risks.some((x) => x.area === 'security-sensitive'));
+  // `security` as a directory segment matches.
+  const securityDir = summarizePull(pr(), [file('src/security/policy.ts')], []);
+  assert.ok(securityDir.risks.some((x) => x.area === 'security-sensitive'));
+});
+
+test('isRiskPath matches segments case-insensitively and multi-segment terms', () => {
+  assert.equal(isRiskPath('src/Auth/Session.ts', ['auth']), true);
+  assert.equal(isRiskPath('src/AUTHOR/bio.ts', ['auth']), false);
+  assert.equal(isRiskPath('src/db/migrate/001.sql', ['db/migrate']), true);
+  assert.equal(isRiskPath('src/db/migrations/001.sql', ['db/migrate']), false);
+  assert.equal(isRiskPath('src/server.ts', ['auth']), false);
+  assert.equal(isRiskPath('src/server.ts', ['']), false);
 });
 
 test('code without tests is a test gap', () => {

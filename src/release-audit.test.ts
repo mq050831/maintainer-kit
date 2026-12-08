@@ -3,9 +3,9 @@ import test from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { groupPulls, notesToMarkdown, notesToChangelog, isBreakingChange } from './release-notes.js';
+import { groupPulls, notesToMarkdown, notesToChangelog, isBreakingChange, previousContributorsFromCommits } from './release-notes.js';
 import { parseAudit, parseOutdated, scanLicenses, auditToMarkdown } from './audit.js';
-import type { GhPull } from './github.js';
+import type { GhCommit, GhPull } from './github.js';
 
 function pr(number: number, title: string, labels: string[], opts: { body?: string | null; login?: string } = {}): GhPull {
   return {
@@ -53,6 +53,50 @@ test('release notes list unique contributors and first-timers', () => {
 test('release notes without previous contributors list no first-timers', () => {
   const notes = groupPulls('v0.2.0', [pr(1, 'Add dark mode', ['enhancement'], { login: 'alice' })]);
   assert.deepEqual(notes.firstTimers, []);
+});
+
+function commit(login: string | null, date: string | null): GhCommit {
+  return {
+    commit: { author: date ? { name: login ?? 'ghost', date } : null },
+    author: login ? { login } : null,
+  };
+}
+
+test('previousContributorsFromCommits returns logins of commits on or before the cutoff', () => {
+  const set = previousContributorsFromCommits([
+    commit('carol', '2026-11-15T10:00:00Z'), // before the tag
+    commit('dave', '2026-12-01T00:00:00Z'), // exactly at the tag instant
+    commit('erin', '2026-12-02T00:00:00Z'), // after the tag: not previous
+    commit(null, '2026-11-01T00:00:00Z'), // no GitHub login: unattributable
+    commit('frank', null), // no date: unattributable
+    commit('grace', 'not-a-date'), // unparseable date: skipped
+    commit('carol', '2026-11-20T10:00:00Z'), // duplicate login: deduped
+  ], '2026-12-01T00:00:00Z');
+  assert.deepEqual([...set].sort(), ['carol', 'dave']);
+});
+
+test('previousContributorsFromCommits returns an empty set for an unparseable cutoff', () => {
+  assert.deepEqual([...previousContributorsFromCommits([commit('carol', '2026-11-15T00:00:00Z')], 'not-a-date')], []);
+});
+
+test('first-timer detection uses the union of merged PRs and old commits', () => {
+  // Simulates a big repo: `carol`'s only PR predates the 500-PR cap, so
+  // the merged-PR source knows only `alice` — but her old commit still
+  // proves she contributed before. `dave` has neither, so he is a
+  // genuine first-timer.
+  const fromPulls = new Set(['alice']);
+  const fromCommits = previousContributorsFromCommits(
+    [commit('carol', '2026-11-15T10:00:00Z')],
+    '2026-12-01T00:00:00Z',
+  );
+  const previous = new Set([...fromPulls, ...fromCommits]);
+  const notes = groupPulls('v0.2.0', [
+    pr(1, 'Add dark mode', ['enhancement'], { login: 'alice' }),
+    pr(2, 'Fix crash', ['bug'], { login: 'carol' }),
+    pr(3, 'Refactor', [], { login: 'dave' }),
+  ], previous);
+  assert.deepEqual(notes.contributors, ['alice', 'carol', 'dave']);
+  assert.deepEqual(notes.firstTimers, ['dave']);
 });
 
 test('breaking changes detected from label, feat! and BREAKING CHANGE', () => {
@@ -113,6 +157,48 @@ test('audit parser counts severities', () => {
   assert.equal(s.high, 1);
   assert.equal(s.low, 1);
   assert.equal(s.top[0].name, 'minimist');
+});
+
+test('audit parser counts info-severity advisories in their own bucket', () => {
+  const s = parseAudit({
+    vulnerabilities: {
+      lodash: { severity: 'high', title: 'Prototype pollution' },
+      'info-pkg': { severity: 'info', title: 'Informational advisory' },
+      qs: { severity: 'low', title: 'Minor' },
+    },
+  });
+  assert.equal(s.total, 3);
+  assert.equal(s.info, 1);
+  assert.equal(s.high, 1);
+  assert.equal(s.low, 1);
+  // Info sorts after low in the detail list (worst severity first).
+  assert.deepEqual(s.details.map((d) => d.severity), ['high', 'low', 'info']);
+  const md = auditToMarkdown('.', s, { count: 0, major: [], minor: [] });
+  assert.ok(md.includes('Vulnerabilities: 3 total (critical 0, high 1, moderate 0, low 1, info 1)'));
+  assert.ok(md.includes('[info] **info-pkg**'));
+});
+
+test('audit parser counts info-severity v6 advisories', () => {
+  const s = parseAudit({
+    advisories: {
+      1: { module_name: 'old-pkg', severity: 'info', title: 'Old informational advisory', url: '', vulnerable_versions: '<2.0.0' },
+    },
+  });
+  assert.equal(s.total, 1);
+  assert.equal(s.info, 1);
+  assert.equal(s.low, 0);
+});
+
+test('audit markdown omits the info bucket when there are no info advisories', () => {
+  const s = parseAudit({
+    vulnerabilities: {
+      lodash: { severity: 'high', title: 'Prototype pollution' },
+    },
+  });
+  assert.equal(s.info, 0);
+  const md = auditToMarkdown('.', s, { count: 0, major: [], minor: [] });
+  assert.ok(md.includes('Vulnerabilities: 1 total (critical 0, high 1, moderate 0, low 0)'));
+  assert.ok(!md.includes('info'));
 });
 
 test('audit parser handles empty input', () => {

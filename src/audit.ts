@@ -35,6 +35,8 @@ export interface AuditSummary {
   high: number;
   moderate: number;
   low: number;
+  /** `info`-severity advisories (npm audit can report them). */
+  info: number;
   top: { name: string; severity: string; title: string }[];
   /** Full CVE-level detail for every vulnerability, worst severity first. */
   details: AuditVulnDetail[];
@@ -109,8 +111,8 @@ export function parseAudit(json: unknown): AuditSummary {
     // npm audit v6-era format: advisories keyed by id.
     advisories?: Record<string, { module_name: string; severity: string; title: string; url: string; vulnerable_versions: string; patched_versions?: string }>;
   };
-  const summary: AuditSummary = { total: 0, critical: 0, high: 0, moderate: 0, low: 0, top: [], details: [] };
-  const severityRank: Record<string, number> = { critical: 0, high: 1, moderate: 2, low: 3 };
+  const summary: AuditSummary = { total: 0, critical: 0, high: 0, moderate: 0, low: 0, info: 0, top: [], details: [] };
+  const severityRank: Record<string, number> = { critical: 0, high: 1, moderate: 2, low: 3, info: 4 };
   const list: AuditVulnDetail[] = [];
   for (const [name, v] of Object.entries(root.vulnerabilities ?? {})) {
     list.push(detailFrom(name, v));
@@ -131,6 +133,8 @@ export function parseAudit(json: unknown): AuditSummary {
     if (v.severity === 'critical') summary.critical += 1;
     else if (v.severity === 'high') summary.high += 1;
     else if (v.severity === 'moderate') summary.moderate += 1;
+    else if (v.severity === 'info') summary.info += 1;
+    // Unknown severities fall through to low (previous behaviour).
     else summary.low += 1;
   }
   list.sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9));
@@ -311,10 +315,13 @@ export function auditToMarkdown(
   licenses?: LicenseSummary,
   warnings: string[] = [],
 ): string {
+  // The info bucket is only shown when non-zero, so existing output for
+  // audits without info-severity advisories is byte-identical.
+  const vulnLine = `- Vulnerabilities: ${audit.total} total (critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''})`;
   const lines = [
     `## Dependency audit — ${dir}`,
     ``,
-    `- Vulnerabilities: ${audit.total} total (critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low})`,
+    vulnLine,
     `- Outdated packages: ${outdated.count} (${outdated.major.length} major, ${outdated.minor.length} minor)`,
     ``,
   ];

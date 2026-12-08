@@ -90,6 +90,27 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.+^${}()|[\]\\*?]/g, '\\$&');
 }
 
+/**
+ * True when a risk term matches the file path. The path is split into
+ * segments on `/`, `.`, `-` and `_` and a term matches when it equals a
+ * whole segment (case-insensitive) — a raw substring match would flag
+ * `author.ts` for the `auth` term. A multi-segment term (e.g. a
+ * user-configured `db/migrate`) matches a consecutive run of segments.
+ * So `auth` matches `src/auth/session.ts` but not `author.ts` or
+ * `src/author/bio.ts`, while `crypto` still matches `crypto-utils.ts`.
+ */
+export function isRiskPath(filename: string, riskPaths: string[]): boolean {
+  const segments = filename.toLowerCase().split(/[/._-]+/).filter(Boolean);
+  for (const term of riskPaths) {
+    const parts = term.toLowerCase().split(/[/._-]+/).filter(Boolean);
+    if (parts.length === 0) continue;
+    for (let i = 0; i + parts.length <= segments.length; i++) {
+      if (parts.every((p, j) => segments[i + j] === p)) return true;
+    }
+  }
+  return false;
+}
+
 /** Match a generated-file pattern (glob-ish: `*`/`?`; trailing `/` = directory). */
 export function isGeneratedFile(filename: string, patterns: string[]): boolean {
   const base = filename.split('/').pop() ?? filename;
@@ -278,11 +299,11 @@ export function summarizePull(
   if (files.some((f) => LOCKFILES.test(f.filename))) {
     risks.push({ area: 'dependencies', level: 'medium', detail: 'Lockfile changed — check the dependency diff and audit output.' });
   }
-  // An empty riskPaths list means "nothing is sensitive" — without this
-  // guard the joined pattern is `()` and matches every filename.
+  // An empty riskPaths list means "nothing is sensitive". Matching is
+  // by whole path segment (see isRiskPath), not raw substring, so
+  // `auth` does not flag `author.ts`.
   if (riskPaths.length > 0) {
-    const securityRe = new RegExp(`(${riskPaths.map(escapeRegExp).join('|')})`, 'i');
-    const sensitive = names.filter((n) => securityRe.test(n));
+    const sensitive = names.filter((n) => isRiskPath(n, riskPaths));
     if (sensitive.length > 0) {
       risks.push({ area: 'security-sensitive', level: 'high', detail: `Touches auth/security surface: ${sensitive.slice(0, 3).join(', ')}` });
     }

@@ -58,18 +58,37 @@ function throwForPostError(res: Response, path: string, statusText: string): nev
   throw new Error(`GitHub API ${res.status} for ${path}: ${statusText.slice(0, 200)}`);
 }
 
+/** Per-request timeout, same default/env as the GitHub client. */
+function timeoutMs(): number {
+  const raw = process.env.MAINTAINER_KIT_TIMEOUT_MS;
+  if (raw !== undefined) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 30_000;
+}
+
 async function postJson<T>(path: string, token: string, body: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'maintainer-kit',
-      'X-GitHub-Api-Version': '2022-11-28',
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'maintainer-kit',
+        'X-GitHub-Api-Version': '2022-11-28',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs()),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'TimeoutError') {
+      throw new Error(`GitHub API request timed out after ${timeoutMs()}ms for ${path} (set MAINTAINER_KIT_TIMEOUT_MS to change it)`);
+    }
+    throw err;
+  }
   if (!res.ok) throwForPostError(res, path, await res.text());
   return (await res.json()) as T;
 }
