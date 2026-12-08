@@ -643,14 +643,52 @@ async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
   const daysIssue = config.staleDaysIssue ?? 30;
   const daysPR = config.staleDaysPR ?? 14;
   const gh = new GitHub(tokenFor(flags));
-  const [repoInfo, inputs, issues, pulls, commits, merged] = await Promise.all([
+  const [repoInfo, inputs, issues, pulls, commits, merged, repoLabels] = await Promise.all([
     gh.getRepo(owner, repo),
     fetchHealthInputs(gh, owner, repo),
     gh.openIssues(owner, repo),
     gh.openPulls(owner, repo),
     gh.listCommits(owner, repo),
     gh.mergedPulls(owner, repo),
+    // Label colours for the distribution chart; a failure here must not
+    // break the dashboard, so it resolves to [] instead of rejecting.
+    gh.listLabels(owner, repo).catch(() => []),
   ]);
+  const recentMerged = merged.slice(0, 10);
+  // Reviews for the recent merged PRs (at most 10 calls, concurrency
+  // capped) — the top-reviewers section and the contributor scores.
+  const reviewLists = await mapWithConcurrency(recentMerged, 5, (pr) =>
+    gh.listReviews(owner, repo, pr.number).catch(() => []),
+  );
+  const reviewCounts = new Map<string, number>();
+  for (const list of reviewLists) {
+    for (const r of list) {
+      const login = r.user?.login;
+      if (login) reviewCounts.set(login, (reviewCounts.get(login) ?? 0) + 1);
+    }
+  }
+  const reviewers = [...reviewCounts.entries()]
+    .map(([login, reviews]) => ({ login, reviews }))
+    .sort((a, b) => b.reviews - a.reviews || a.login.localeCompare(b.login))
+    .slice(0, 10);
+  const prCounts: Record<string, number> = {};
+  for (const pr of merged) {
+    const login = pr.user?.login;
+    if (login) prCounts[login] = (prCounts[login] ?? 0) + 1;
+  }
+  // Label distribution across open issues and PRs, coloured from the
+  // repo's label definitions (unknown names fall back to teal in the UI).
+  const labelColors = new Map(repoLabels.map((l) => [l.name, l.color]));
+  const labelCounts = new Map<string, number>();
+  for (const item of [...issues, ...pulls]) {
+    for (const l of item.labels ?? []) {
+      labelCounts.set(l.name, (labelCounts.get(l.name) ?? 0) + 1);
+    }
+  }
+  const labels = [...labelCounts.entries()]
+    .map(([name, count]) => ({ name, color: labelColors.get(name) ?? '14b8a6', count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 8);
   const data: DashboardData = {
     repo: {
       name: repoInfo.name,
@@ -667,7 +705,11 @@ async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
       daysPR,
     },
     contributors: summarizeContributors(commits),
-    recentMergedPRs: merged.slice(0, 10),
+    recentMergedPRs: recentMerged,
+    prCounts,
+    reviewers,
+    labels,
+    achievements: evaluateAchievements(commits, merged, Object.fromEntries(reviewCounts)),
   };
   if (flags.audit) {
     const dir = resolve('.');
@@ -955,6 +997,21 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     return;
   }
   if (sub === 'dashboard') {
+    const prCounts: Record<string, number> = {};
+    for (const pr of d.pulls) {
+      const login = pr.user?.login;
+      if (login) prCounts[login] = (prCounts[login] ?? 0) + 1;
+    }
+    const labelCounts = new Map<string, number>();
+    for (const item of [...d.openIssues, ...d.openPulls]) {
+      for (const l of item.labels ?? []) {
+        labelCounts.set(l.name, (labelCounts.get(l.name) ?? 0) + 1);
+      }
+    }
+    const labels = [...labelCounts.entries()]
+      .map(([name, count]) => ({ name, color: '14b8a6', count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 8);
     const data: DashboardData = {
       repo: { name: 'maintainer-kit', fullName: d.repo, description: 'Demo repository for maintainer-kit.', defaultBranch: 'main', openIssues: d.openIssues.length },
       health: scoreHealth(d.healthInputs),
@@ -966,6 +1023,10 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
       },
       contributors: summarizeContributors(d.commits),
       recentMergedPRs: d.pulls.slice(0, 10),
+      prCounts,
+      reviewers: [],
+      labels,
+      achievements: evaluateAchievements(d.commits, d.pulls),
       audit: d.audit,
       outdated: d.outdated,
     };

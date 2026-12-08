@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { parseAudit, parseOutdated } from './audit.js';
-import { packageVersion, renderDashboard, type DashboardData } from './dashboard.js';
+import { contributorRows, packageVersion, renderDashboard, type DashboardData } from './dashboard.js';
 import { scoreHealth, type HealthInputs } from './health.js';
 
 function healthInputs(overrides: Partial<HealthInputs> = {}): HealthInputs {
@@ -73,8 +76,31 @@ function data(overrides: Partial<DashboardData> = {}): DashboardData {
       },
     }),
     outdated: parseOutdated({ typescript: { current: '4.0.0', wanted: '4.9.0', latest: '5.9.0' } }),
+    prCounts: { alice: 3, bob: 1 },
+    reviewers: [{ login: 'carol', reviews: 5 }],
+    labels: [{ name: 'bug', color: 'd73a4a', count: 4 }],
+    achievements: [
+      { login: 'alice', achievements: [{ id: 'first-pr', name: 'First PR', description: 'Merged a first pull request.', icon: '★' }] },
+    ],
     ...overrides,
   };
+}
+
+/** A 1x1 transparent PNG, used as a fixture icon. */
+const ONE_PX_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+/** Build a temp assets dir holding a logo and every section icon. */
+function fixtureAssets(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-dash-assets-'));
+  mkdirSync(join(dir, 'icons'), { recursive: true });
+  writeFileSync(join(dir, 'logo.png'), ONE_PX_PNG);
+  for (const name of ['health', 'contributors', 'stale', 'prs', 'activity', 'labels', 'reviewers', 'dashboard', 'achievements']) {
+    writeFileSync(join(dir, 'icons', `${name}.png`), ONE_PX_PNG);
+  }
+  return dir;
 }
 
 test('renders a full HTML document with inline CSS/JS and no external requests', () => {
@@ -88,11 +114,21 @@ test('renders a full HTML document with inline CSS/JS and no external requests',
   assert.doesNotMatch(html, /src="http/);
 });
 
-test('health gauge renders the score', () => {
+test('no SVG anywhere in the generated HTML', () => {
+  const html = renderDashboard(data());
+  assert.doesNotMatch(html, /<svg/i, 'no svg elements');
+  assert.doesNotMatch(html, /\.svg/i, 'no .svg references');
+  assert.doesNotMatch(html, /data:image\/svg/i, 'no SVG data URIs');
+  assert.doesNotMatch(html, /xmlns/i, 'no SVG namespace leftovers');
+});
+
+test('health gauge renders the score as a CSS conic-gradient (no SVG)', () => {
   const html = renderDashboard(data());
   const score = scoreHealth(healthInputs()).score;
   assert.ok(html.includes(`>${score}<`), 'gauge shows the numeric score');
-  assert.ok(html.includes(`stroke-dasharray="${score} 100"`), 'gauge arc sized to the score');
+  assert.match(html, /class="gauge tone-/, 'gauge carries its tone class');
+  assert.ok(html.includes(`style="--gpct:${score}"`), 'gauge percentage set inline');
+  assert.match(html, /background: conic-gradient\(var\(--gauge-color\) calc\(var\(--gpct\) \* 1%\), var\(--border\) 0deg\)/, 'gauge is a conic-gradient');
   assert.ok(html.includes(`Health score ${score} out of 100`), 'accessible gauge label');
   assert.match(html, /Documentation/);
   assert.match(html, /Automation/);
@@ -113,6 +149,10 @@ test('all sections present with empty inputs (no crash)', () => {
     recentMergedPRs: [],
     audit: parseAudit({}),
     outdated: parseOutdated({}),
+    prCounts: {},
+    reviewers: [],
+    labels: [],
+    achievements: [],
   }));
   assert.match(html, /Health score/);
   assert.match(html, /Top contributors \(0\)/);
@@ -122,6 +162,9 @@ test('all sections present with empty inputs (no crash)', () => {
   assert.match(html, /No merged PRs in this window/);
   assert.match(html, /Dependency audit/);
   assert.match(html, /Clean: no vulnerabilities/);
+  assert.match(html, /No achievements earned in this window/);
+  assert.match(html, /No reviews on the recent merged PRs/);
+  assert.match(html, /No labels on open issues or PRs/);
 });
 
 test('a malicious PR title is escaped and cannot break out of the HTML', () => {
@@ -153,18 +196,31 @@ test('a malicious contributor login cannot break out of the embedded chart JSON'
     ],
   }));
   assert.doesNotMatch(html, /<\/script><script>alert\(1\)/, 'no script breakout via JSON');
-  // The table cell is HTML-escaped, and the JSON payload escapes < as \u003c.
-  assert.ok(html.includes('&lt;/script&gt;'), 'login escaped in the table');
+  // The embedded JSON payload escapes < as \u003c.
   assert.ok(html.includes('\\u003c/script\\u003e'), 'login escaped in the embedded JSON');
 });
 
 test('contributors chart data is embedded as JSON for the canvas', () => {
   const html = renderDashboard(data());
   assert.match(html, /<canvas id="contributors-chart"/);
-  assert.ok(html.includes('window.__contributors'), 'chart data assigned to a global');
+  assert.ok(html.includes('window.__dashboardData'), 'data payload assigned to a global');
   assert.ok(html.includes('"login":"alice"'), 'alice in chart JSON');
   assert.ok(html.includes('"commits":50'), 'commit counts in chart JSON');
+  assert.ok(html.includes('"prs":3'), 'PR counts in chart JSON');
+  assert.ok(html.includes('"score":'), 'scores in chart JSON');
   assert.ok(html.includes('getContext'), 'inline JS draws the chart');
+});
+
+test('stale lists cap at 25 rows per group with a "more" note', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ number: i + 1, title: `Old ${i + 1}`, daysStale: 100 + i }));
+  const html = renderDashboard(data({
+    stale: { issues: many, prs: many, daysIssue: 90, daysPR: 30 },
+  }));
+  assert.ok(html.includes('Stale issues (30)'), 'full count still shown in the heading');
+  assert.ok(html.includes('&hellip;and 5 more stale issues.'), 'overflow noted for issues');
+  assert.ok(html.includes('&hellip;and 5 more stale pull requests.'), 'overflow noted for PRs');
+  assert.doesNotMatch(html, /Old 30/, 'rows past the cap are not rendered');
+  assert.ok(html.includes('"staleTotals":{"issues":30,"prs":30}'), 'payload carries the true totals');
 });
 
 test('stale and PR tables list their rows', () => {
@@ -196,33 +252,63 @@ test('repo header shows the full name, description, branch, and open issues', ()
   assert.match(html, /Generated 2026-12-08T12:00:00Z/);
 });
 
-test('header carries the inline SVG logo mark next to the repo name', () => {
-  const html = renderDashboard(data());
-  assert.match(html, /class="logo-mark"/, 'logo svg present');
-  assert.match(html, /aria-label="maintainer-kit logo"/);
-  assert.match(html, /<header>[\s\S]*<h1>octo\/demo<\/h1>/, 'logo sits in the header');
-  // Logo mark is drawn from the brand palette, not an external image.
-  assert.ok(html.includes('fill="#14b8a6"'), 'logo uses teal');
-  assert.ok(html.includes('fill="#f59e0b"'), 'logo uses amber');
-  assert.ok(html.includes('fill="#0f172a"'), 'logo uses navy');
+test('header carries the PNG logo (or a letter tile when it is missing)', () => {
+  const dir = fixtureAssets();
+  try {
+    const html = renderDashboard(data(), { assetsDir: dir });
+    assert.match(html, /class="logo-img"/, 'logo element present');
+    assert.match(html, /alt="maintainer-kit logo"/);
+    assert.match(html, /<header class="hero">[\s\S]*<h1>octo\/demo<\/h1>/, 'logo sits in the header');
+    assert.ok(html.includes('src="data:image/png;base64,'), 'logo is an embedded PNG');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // Missing assets: a plain CSS tile, never SVG or an external file.
+  const empty = mkdtempSync(join(tmpdir(), 'mk-dash-empty-'));
+  try {
+    const html = renderDashboard(data(), { assetsDir: empty });
+    assert.match(html, /class="icon-tile logo-img"/, 'logo falls back to a tile');
+    assert.doesNotMatch(html, /<svg/i);
+    assert.doesNotMatch(html, /src="http/);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 });
 
-test('every section heading carries an inline SVG icon (24x24, stroke 2, round caps)', () => {
-  const html = renderDashboard(data());
-  const headings = html.match(/<h2><span class="section-icon">([\s\S]*?)<\/span>/g);
-  assert.ok(headings, 'section headings with icons exist');
-  assert.equal(headings.length, 5, 'health, contributors, stale, PRs, audit each get an icon');
-  for (const h of headings) {
-    assert.match(h, /<svg[^>]*width="24" height="24"[^>]*>/, 'icon is 24x24');
-    assert.match(h, /stroke-width="2"/, 'icon stroke is 2');
-    assert.match(h, /stroke-linecap="round"/, 'icon caps are round');
-    assert.match(h, /stroke="currentColor"/, 'icon inherits its colour from CSS');
+test('every section heading carries a PNG icon (or a letter tile), never SVG', () => {
+  const dir = fixtureAssets();
+  try {
+    const html = renderDashboard(data(), { assetsDir: dir });
+    const headings = html.match(/<h2><span class="section-icon">([\s\S]*?)<\/span>/g);
+    assert.ok(headings, 'section headings with icons exist');
+    assert.ok(headings.length >= 8, `expected 8+ icon headings, got ${headings.length}`);
+    for (const h of headings) {
+      assert.match(h, /<img class="section-icon-img" src="data:image\/png;base64,/, 'icon is an embedded PNG');
+    }
+    assert.match(html, /alt="Health score"/);
+    assert.match(html, /alt="Top contributors \(2\)"/);
+    assert.match(html, /alt="Stale items"/);
+    assert.match(html, /alt="Recent merged PRs \(1\)"/);
+    assert.match(html, /alt="Dependency audit"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  assert.match(html, /aria-label="Health score"/);
-  assert.match(html, /aria-label="Top contributors"/);
-  assert.match(html, /aria-label="Stale items"/);
-  assert.match(html, /aria-label="Recent merged PRs"/);
-  assert.match(html, /aria-label="Dependency audit"/);
+});
+
+test('contributors icon falls back to achievements.png when contributors.png is absent', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-dash-cfb-'));
+  try {
+    mkdirSync(join(dir, 'icons'), { recursive: true });
+    writeFileSync(join(dir, 'icons', 'achievements.png'), ONE_PX_PNG);
+    const html = renderDashboard(data(), { assetsDir: dir });
+    // The contributors heading still gets an embedded PNG (from
+    // achievements.png) instead of a fallback tile.
+    const heading = html.match(/<h2><span class="section-icon">([\s\S]*?)<\/span>Top contributors/);
+    assert.ok(heading, 'contributors heading present');
+    assert.match(heading[1], /<img class="section-icon-img" src="data:image\/png;base64,/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('design system: light and dark theme CSS variables, dot-grid background, cards', () => {
@@ -233,8 +319,8 @@ test('design system: light and dark theme CSS variables, dot-grid background, ca
   assert.ok(html.includes('--ink: #0f172a'), 'navy headings');
   assert.ok(html.includes('--accent: #14b8a6'), 'teal accent');
   assert.ok(html.includes('--amber: #f59e0b'), 'amber highlight');
-  // Dark theme follows prefers-color-scheme.
-  assert.match(html, /@media \(prefers-color-scheme: dark\)/);
+  // Dark theme is driven by html[data-theme="dark"] (theme toggle).
+  assert.match(html, /html\[data-theme="dark"\] \{/);
   assert.ok(html.includes('--bg: #0f172a'), 'dark background');
   assert.ok(html.includes('--card: #1e293b'), 'dark cards');
   assert.ok(html.includes('--ink: #e2e8f0'), 'dark text');
@@ -244,13 +330,15 @@ test('design system: light and dark theme CSS variables, dot-grid background, ca
   assert.ok(html.includes('--radius: 12px'), 'card radius variable');
   assert.match(html, /section\.card \{[^}]*border-radius: var\(--radius\)/);
   assert.match(html, /section\.card \{[^}]*box-shadow: var\(--shadow\)/);
+  // Gradient header.
+  assert.match(html, /header\.hero \{[^}]*background: linear-gradient\(135deg/);
 });
 
 test('health gauge uses the palette: teal good, amber warn, red bad', () => {
   const html = renderDashboard(data());
-  assert.match(html, /\.gauge-arc\.good \{ stroke: var\(--accent\); \}/);
-  assert.match(html, /\.gauge-arc\.warn \{ stroke: var\(--amber\); \}/);
-  assert.match(html, /\.gauge-arc\.bad \{ stroke: var\(--bad\); \}/);
+  assert.match(html, /\.gauge\.tone-good \{ --gauge-color: var\(--accent\); \}/);
+  assert.match(html, /\.gauge\.tone-warn \{ --gauge-color: var\(--amber\); \}/);
+  assert.match(html, /\.gauge\.tone-bad \{ --gauge-color: var\(--bad\); \}/);
 });
 
 test('contributors chart reads teal/amber from the CSS variables (top bar amber)', () => {
@@ -264,10 +352,9 @@ test('no emoji anywhere in the HTML output', () => {
   const html = renderDashboard(data({
     health: scoreHealth(healthInputs({ contributorCommitCounts: [95, 5] })),
   }));
-  assert.doesNotMatch(html, /⚠️/, 'bus-factor callout uses an SVG icon, not emoji');
+  assert.doesNotMatch(html, /⚠️/, 'bus-factor callout uses a CSS dot, not emoji');
   assert.doesNotMatch(html, /\p{Extended_Pictographic}/u, 'no emoji pictographs');
   assert.match(html, /Bus factor risk/, 'callout text still present');
-  assert.match(html, /aria-label="Warning"/, 'callout carries a warning icon');
 });
 
 test('no external URLs in src/href/link attributes or CSS', () => {
@@ -311,4 +398,77 @@ test('merged PRs without diff stats show a dash, never +undefined', () => {
   }));
   assert.doesNotMatch(html, /undefined/);
   assert.match(html, /<td>—<\/td>/);
+});
+
+// --- Interactive controls -------------------------------------------------
+
+test('all working controls are present with stable ids', () => {
+  const html = renderDashboard(data());
+  for (const id of [
+    'theme-toggle',
+    'export-json', 'print-btn', 'copy-summary', 'copy-status',
+    'tab-overview', 'tab-contributors', 'tab-stale', 'tab-prs', 'tab-activity',
+    'panel-overview', 'panel-contributors', 'panel-stale', 'panel-prs', 'panel-activity',
+    'sort-commits', 'sort-prs', 'sort-score',
+    'filter-all', 'filter-issues', 'filter-prs',
+    'contributors-chart', 'labels-chart',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `control ${id} present`);
+  }
+  for (const key of ['health', 'contributors', 'stale', 'prs', 'activity', 'reviewers', 'labels', 'achievements', 'quick-actions', 'audit']) {
+    assert.ok(html.includes(`id="collapse-${key}"`), `collapse button for ${key} present`);
+  }
+});
+
+test('print CSS hides controls and expands all sections', () => {
+  const html = renderDashboard(data());
+  assert.match(html, /@media print \{/);
+  assert.ok(html.includes('.toolbar, .tabs, .collapse-btn, #theme-toggle { display: none'), 'controls hidden in print');
+  assert.ok(html.includes('.panel { display: block !important; }'), 'all panels shown in print');
+  assert.ok(html.includes('section.card.collapsed .card-body { display: block !important; }'), 'collapsed cards expand in print');
+});
+
+test('inline JS wires theme toggle, tabs, filters, sort, collapse, export, print, copy', () => {
+  const html = renderDashboard(data());
+  assert.ok(html.includes("localStorage.setItem('mk-dashboard-theme'"), 'theme choice persists');
+  assert.ok(html.includes("window.print()"), 'print button calls window.print');
+  assert.ok(html.includes("new Blob([JSON.stringify(data, null, 2)]"), 'export builds a JSON blob');
+  assert.ok(html.includes("navigator.clipboard.writeText"), 'copy uses the clipboard API');
+  assert.ok(html.includes("document.execCommand('copy')"), 'copy has a textarea fallback');
+  assert.ok(html.includes("data-tab"), 'tabs carry data-tab');
+  assert.ok(html.includes("data-filter"), 'filters carry data-filter');
+  assert.ok(html.includes("data-sort"), 'sort buttons carry data-sort');
+  assert.ok(html.includes("classList.toggle('collapsed'"), 'collapse toggles the card');
+});
+
+test('enriched sections: activity timeline, top reviewers, label chart, achievements, quick actions', () => {
+  const html = renderDashboard(data());
+  assert.match(html, /Activity timeline/);
+  assert.ok(html.includes('#42 Add the widget'), 'timeline lists the merged PR');
+  assert.ok(html.includes('2026-12-07'), 'timeline shows the merge date');
+  assert.match(html, /Top reviewers/);
+  assert.ok(html.includes('carol'), 'reviewer listed');
+  assert.match(html, /Label distribution/);
+  assert.match(html, /<canvas id="labels-chart"/);
+  assert.ok(html.includes('"name":"bug"'), 'label data embedded');
+  assert.match(html, /Achievements preview/);
+  assert.ok(html.includes('First PR'), 'badge shown');
+  assert.match(html, /Quick actions/);
+  assert.ok(html.includes('maintainer-kit health octo/demo'), 'health command listed');
+  assert.ok(html.includes('maintainer-kit dashboard octo/demo --out dashboard.html'), 'dashboard command listed');
+});
+
+test('contributorRows merges commits, PRs, reviews into a leaderboard score', () => {
+  const rows = contributorRows(
+    [
+      { login: 'alice', commits: 50, firstSeen: '2026-01-01T00:00:00Z', lastSeen: '2026-12-01T00:00:00Z' },
+      { login: 'bob', commits: 30, firstSeen: '2026-02-01T00:00:00Z', lastSeen: '2026-11-01T00:00:00Z' },
+    ],
+    { alice: 3, bob: 1 },
+    [{ login: 'alice', reviews: 2 }],
+  );
+  assert.equal(rows[0].prs, 3);
+  assert.equal(rows[0].reviews, 2);
+  assert.equal(rows[0].score, 50 * 1 + 3 * 5 + 2 * 2, 'score = commits + 5/PR + 2/review');
+  assert.equal(rows[1].score, 30 * 1 + 1 * 5 + 0);
 });
