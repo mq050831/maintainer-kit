@@ -2,8 +2,25 @@
 
 Error messages in this guide are quoted from real runs on 2026-12-08
 unless marked otherwise. Run `maintainer-kit doctor` first for most
-setup problems — it checks the token, the config file, Node/npm, and
+setup problems. It checks the token, the config file, Node/npm, and
 the cache directory, with a fix hint per item.
+
+| Problem | Symptom | Fix |
+| --- | --- | --- |
+| No token, and a command needs one | Writes refuse to run: `--apply needs a GitHub token`. | Set `GITHUB_TOKEN` with repo scope. Reads of public repos work without a token. |
+| Token rejected (401) | `doctor` reports `GitHub API 401 for /rate_limit: Bad credentials`. | Generate a new token; check for a copy-paste error. |
+| Token works for reads but a write fails (403) | `GitHub API 403` with requests remaining. | The token needs repo scope for writes. A plain 403 is a scope problem, not a rate limit. |
+| Rate limit hit | The error names the endpoint and the reset time. | Wait for the reset time, or set a token. Set `MAINTAINER_KIT_CACHE_DIR` to cache GET responses. |
+| Repo not found / private repo (404) | `GitHub API 404` for the repo. | Check the slug spelling; set a token with access if the repo is private. |
+| Large repos: the 1,000-item cap | `triage` and `stale` cover only the 1,000 most recently updated items. | No fix: a GitHub API limit, not a tool setting. |
+| `audit` and the npm registry | The report warns the counts are incomplete instead of reporting zero. | None needed: the warning is the correct behavior. Check the registry is reachable. |
+| Invalid JSON in config | `doctor` fails the config check; commands that load it are blocked. | Fix or delete the file, or run from a directory without one. Check parent directories too. |
+| `config init` refuses to overwrite | `config init` reports the file already exists. | Use `config init --force` only when you mean to replace the file. |
+| `--since` names a tag that doesn't exist | Warning on stderr; all merged PRs are covered instead. | Check the tag name (`git tag -l`) or drop `--since`. |
+| Requests timing out | `GitHub API request timed out after 30000ms`. | Raise `MAINTAINER_KIT_TIMEOUT_MS`; retrying usually works. |
+| `demo` refuses `--apply` | `demo triage is read-only: --apply does nothing in demo mode`. | Run the real command (with a token) to apply changes. |
+
+Details and quoted error output for each problem follow below.
 
 ## Token problems
 
@@ -17,7 +34,7 @@ maintainer-kit: --apply needs a GitHub token: pass --token <token> or set GITHUB
 Pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). The token needs write access to the repo for comments, labels, and closing issues.
 ```
 
-Fix: set `GITHUB_TOKEN` (preferred — a `--token` value can show up in
+Fix: set `GITHUB_TOKEN` (preferred: a `--token` value can show up in
 shell history and process listings) with repo scope. Reads of public
 repos work without a token at 60 requests/hour; a token raises that to
 5,000/hour.
@@ -38,15 +55,15 @@ $ GITHUB_TOKEN=ghp_invalidtoken1234567890 maintainer-kit doctor
 ```
 
 Fix: the token is expired, revoked, or mistyped. Generate a new one
-(GitHub → Settings → Developer settings → Personal access tokens) and
+(GitHub > Settings > Developer settings > Personal access tokens) and
 re-check with `doctor`. If the token came from `--token`, check for a
-copy-paste error — and note that a token-shaped string pasted as a repo
+copy-paste error. Note that a token-shaped string pasted as a repo
 slug is redacted from error output, so the tool will never echo your
 token back at you.
 
 ### Token works for reads but a write fails (403)
 
-A 403 with requests remaining is *not* a rate limit — it usually means
+A 403 with requests remaining is *not* a rate limit. It usually means
 insufficient scope. The tool distinguishes the two (see below): a
 scope problem surfaces as `GitHub API 403 for <path>: …`. Fix: the
 token needs repo scope for `triage --apply`, `pr-review --comment`,
@@ -63,7 +80,7 @@ GitHub API rate limit hit (403) for /repos/<owner>/<repo>/issues?…. Rate limit
 ```
 
 Only a 429, a 403 with zero requests remaining, or a 403/429 with a
-`retry-after` header counts as rate-limited — a plain 403 is treated
+`retry-after` header counts as rate-limited. A plain 403 is treated
 as a scope/permission error instead. The tool never retries silently;
 wait for the reset time, or set a token. To reduce calls on repeat
 runs, set `MAINTAINER_KIT_CACHE_DIR` to cache GET responses for an
@@ -75,7 +92,7 @@ repo) can take ~30 s of API calls; `review-queue` ranks only the
 ## Repo not found / private repo (404)
 
 A missing repo and a private repo you can't see produce the same
-error — GitHub deliberately doesn't distinguish them:
+error. GitHub deliberately doesn't distinguish them:
 
 ```text
 $ maintainer-kit health thisownerdoesnotexist12345/nonexistentrepo123
@@ -96,7 +113,7 @@ GitHub returns 422 past page 10 on large datasets, so `triage`,
 (`src/github.ts`). Consequences:
 
 - `triage` on a repo with >1,000 open issues triages the 1,000 most
-  recently updated ones. There is no flag to page further — this is a
+  recently updated ones. There is no flag to page further. This is a
   GitHub API limit, not a tool setting.
 - `health` counts come from the search API where possible; when search
   refuses a repo (it returns 422 for some large public repos, e.g.
@@ -140,8 +157,8 @@ $ maintainer-kit doctor
 ```
 
 Fix: fix the JSON, delete the file, or run from a directory without
-one. Note that a config file in a parent directory is picked up too —
-if a command behaves unexpectedly (e.g. stale thresholds of 60/30
+one. Note that a config file in a parent directory is picked up too.
+If a command behaves unexpectedly (e.g. stale thresholds of 60/30
 instead of the 30/14 defaults), check for a `.maintainerkit.json`
 above your working directory.
 
@@ -168,7 +185,7 @@ warning: could not resolve tag "v9.9.9" in mq050831/maintainer-kit — showing a
 Fix: check the tag name (`git tag -l` in the repo) or drop `--since`.
 Note the compare link in the output still uses the name you passed,
 so don't paste it into a release until the tag is right. Annotated
-tags are dereferenced correctly — a tag object is resolved to its
+tags are dereferenced correctly. A tag object is resolved to its
 commit before the range is computed.
 
 ## Requests timing out
@@ -182,7 +199,7 @@ GitHub API request timed out after 30000ms for <path> (set MAINTAINER_KIT_TIMEOU
 
 Fix: raise it with `MAINTAINER_KIT_TIMEOUT_MS` (milliseconds), e.g.
 `MAINTAINER_KIT_TIMEOUT_MS=60000`. A timeout is a network problem, not
-a rate limit — retrying immediately usually works.
+a rate limit. Retrying immediately usually works.
 
 ## `demo` refuses `--apply`
 
@@ -202,5 +219,5 @@ real command (with a token) to apply changes.
   for every command and flag.
 - Reproduce with `demo <command>` to tell a tool bug apart from a
   repo/network problem: if the demo works and the live command
-  doesn't, the problem is the repo, the token, or the network — not
+  doesn't, the problem is the repo, the token, or the network, not
   the tool.

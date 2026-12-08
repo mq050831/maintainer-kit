@@ -20,6 +20,39 @@ Environment:
 | `GITHUB_TOKEN` / `GH_TOKEN` | GitHub token, same as `--token`. |
 | `MAINTAINER_KIT_CACHE_DIR` | Opt-in cache directory for GitHub GET responses (off by default; entries expire after 1 hour, or `MAINTAINER_KIT_CACHE_TTL_MS` milliseconds). Cache entries are keyed per token, so a cached response from one auth context is never served to another. |
 
+## All commands
+
+| Command | What it does | Key flags |
+| --- | --- | --- |
+| `pr-review <owner/repo> <n>` | Summarize a PR diff: files changed, risk areas, test gaps, suggested reviewers. | `--comment` |
+| `triage <owner/repo>` | Label and prioritize open issues from title/body keywords; flag near-duplicates. | `--apply`, `--dry-run`, `--close-duplicates` |
+| `release-notes <owner/repo>` | Group merged PRs since a tag into Features / Bug fixes / Documentation / Other. | `--since`, `--version`, `--changelog`, `--write` |
+| `audit` | Run `npm audit` and `npm outdated` and summarize vulnerabilities, fixes, licenses. | `--dir` |
+| `stale <owner/repo>` | List open issues and PRs gone quiet past the thresholds; optionally close them. | `--days-issue`, `--days-pr`, `--close`, `--apply` |
+| `contributors <owner/repo>` | Rank contributors from commit history with counts and activity dates. | `--since` |
+| `health <owner/repo>` | Repo health scorecard, 0–100, across four areas worth 25 points each. | none |
+| `first-issue <owner/repo>` | Rank open issues by approachability for first-time contributors. | `--limit` |
+| `doctor` | Verify the local setup: token, config file, Node/npm, cache directory. | `--json` |
+| `config init` | Scaffold a commented `.maintainerkit.json` in the current directory. | `--force`, `--json` |
+| `weekly <owner/repo>` | One combined digest: health scorecard, stale report, contributor summary. | `--json` |
+| `release <owner/repo>` | Create a GitHub release from generated release notes. | `--since`, `--version`, `--dry-run`, `--apply` |
+| `dashboard <owner/repo>` | Generate a self-contained static HTML dashboard for a repo. | `--out`, `--audit`, `--json` |
+| `review-queue <owner/repo>` | Rank open PRs by review urgency. | `--limit`, `--json` |
+| `milestone <owner/repo>` | Progress report for open milestones. | `--milestone`, `--json` |
+| `labels [sync] <owner/repo>` | Sync the label set from `.maintainerkit.json` to the repo. | `--apply`, `--dry-run`, `--json` |
+| `achievements <owner/repo>` | Contributor achievements earned from commit and merged-PR history. | `--since`, `--json` |
+| `leaderboard <owner/repo>` | Ranked contributor board with tiers. | `--since`, `--season`, `--json` |
+| `demo [command]` | Offline demo of the read-only commands on fixture data. | `--json`, `--out` |
+| `motivate` | Print one random encouragement line for maintainers. | `--seed`, `--json` |
+| `--version` | Print the version plus today's maintainer tip. | none |
+| `trends <owner/repo>` | Activity trends per week over the last N weeks, as plain-text bar charts. | `--weeks`, `--json` |
+| `compare <owner/repo> <owner/repo>` | Side-by-side health comparison of two repos. | `--json` |
+| `deps` | Dependency freshness for the local project. | `--dir`, `--json` |
+| `insights <owner/repo>` | Maintainer insights: bus factor, concentration, single-maintainer risk, first-time vs returning. | `--since`, `--json` |
+
+Every command also accepts `--json` and the global `--token` flag. Details
+and examples for each command follow below.
+
 ## `pr-review <owner/repo> <pr-number> [--comment]`
 
 Summarize a pull request diff: files changed, risk areas, test gaps, and
@@ -32,12 +65,12 @@ maintainer-kit pr-review microsoft/vscode 352415 --comment  # post the review as
 ```
 
 Risk is rule-based and transparent: security-sensitive paths (`auth`,
-`token`, `crypto`, … — see `riskPaths` in
+`token`, `crypto`, and others; see `riskPaths` in
 [configuration](configuration.md)), migrations, lockfiles, CI workflows,
 diff size, missing tests, and missing PR descriptions are each flagged
 with a level (`low`/`medium`/`high`). "Migrations" means files under a
 `migrations/` or `db/migrate/` directory, `.sql` files, or
-`migrate*`/`migration*`-named files — a validation-schema file such as
+`migrate*`/`migration*`-named files. A validation-schema file such as
 `src/schema.ts` is not flagged. Suggested reviewers come from the
 last five committers on each touched file (up to five files), excluding
 the PR author. Generated files (see `generatedFilePatterns`) are excluded
@@ -50,13 +83,13 @@ GitHub API. It needs a token and fails fast without one; without
 ## `triage <owner/repo> [--apply] [--dry-run] [--close-duplicates]`
 
 Label and prioritize open issues from title/body keywords, in severity
-order: security → P0, crash/data loss → P0, bug → P1, performance → P1,
-feature → P2, docs/question → P3. Keywords match at a word boundary, so
+order: security: P0, crash/data loss: P0, bug: P1, performance: P1,
+feature: P2, docs/question: P3. Keywords match at a word boundary, so
 `bug` won't match `debug` and `rce` won't match `force`. Anything
 unmatched gets `triage-needed` at P2 for a human to look at, unless a
-custom label rule matches — then the custom label(s) replace
+custom label rule matches, then the custom label(s) replace
 `triage-needed` (still P2).
-Custom label → keyword rules from `.maintainerkit.json`
+Custom label to keyword rules from `.maintainerkit.json`
 (`triageLabels`: a label is added when any of its keywords appears in
 the title/body) are added on top of the built-in rules. Near-duplicate
 titles are flagged so you can close dupes instead of triaging them
@@ -71,7 +104,7 @@ maintainer-kit triage mq050831/maintainer-kit --apply --close-duplicates  # also
 
 `--dry-run` (the default behaviour) prints the labels and priority each
 issue *would* get, without touching GitHub. `--apply` writes the labels
-(including `priority:P0`…`P3`) via the GitHub API and needs a token with
+(including `priority:P0` to `priority:P3`) via the GitHub API and needs a token with
 repo scope; without a token it fails before doing any work. `--dry-run`
 wins over `--apply`: `--apply --dry-run` is a safe preview that writes
 nothing.
@@ -93,31 +126,23 @@ maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0
 maintainer-kit release-notes facebook/react --since v19.2.0 --version v19.2.1 --write CHANGELOG.md
 ```
 
-Group merged PRs since a tag into Features / Bug fixes / Documentation /
-Other, ready to paste into a GitHub release.
-
-```sh
-maintainer-kit release-notes facebook/react --since v19.2.0 --version v19.2.1
-maintainer-kit release-notes mq050831/maintainer-kit --since v0.1.0 --version v0.2.0 --changelog
-```
-
 Grouping is by PR label (`enhancement`/`feature`, `bug`/`fix`,
 `documentation`/`docs`); unlabelled PRs go under Other. At most the 500
 most recently updated closed PRs are considered. If `--since` names a
 tag that doesn't exist, the CLI warns on stderr and covers all merged
-PRs in that range instead — check the tag name or drop `--since`. The
+PRs in that range instead. Check the tag name or drop `--since`. The
 output also includes:
 
-- **Breaking changes** — PRs with the `breaking-change` label, a
+- **Breaking changes**: PRs with the `breaking-change` label, a
   conventional-commit `!` marker (`feat!: …`, `fix!: …`, including the
   scoped form `feat(api)!:`), or a
   `BREAKING CHANGE` note in the title or body. They stay in their normal
   group as well.
-- **Contributors** — every unique PR author, in order of first
+- **Contributors**: every unique PR author, in order of first
   appearance. Authors who have never contributed before are called out
   as first-time contributors (the CLI fetches the previous-contributor
   set from the GitHub API; without it, no one is marked first-time).
-- **Compare link** — `https://github.com/<owner>/<repo>/compare/<since>...<version>`
+- **Compare link**: `https://github.com/<owner>/<repo>/compare/<since>...<version>`
   when `--since` is given and `--version` is a real version (not the
   `Unreleased` / `Since <tag>` placeholder).
 
@@ -130,7 +155,7 @@ section, if you keep one).
 `--write <file>` does that for you: it prepends the generated section to
 `<file>`, creating the file with a `# Changelog` header when it doesn't
 exist. It needs `--version` (the version names the section). Running it
-twice with the same version is safe — the second run refuses to duplicate
+twice with the same version is safe. The second run refuses to duplicate
 the section and says so instead of writing.
 
 ## `audit [--dir <path>]`
@@ -140,7 +165,7 @@ directory) and summarize. `--dir` must be an existing directory
 containing a `package.json`; otherwise the command fails with a clear
 error instead of reporting a false clean audit. The CLI itself makes no
 network calls, but `npm audit` and `npm outdated` query the npm
-registry for their data — only the license scan is fully local. If
+registry for their data. Only the license scan is fully local. If
 `npm audit` cannot reach the registry, the report warns that the counts
 are incomplete instead of silently showing 0 vulnerabilities.
 
@@ -156,14 +181,14 @@ The report includes:
   affected version range, and whether a fix is available. Transitive
   vulnerabilities (where `npm audit` only names the package) are marked
   as such.
-- **Fix suggestions** — e.g. `update lodash to >=4.17.21`. Major-version
+- **Fix suggestions**: e.g. `update lodash to >=4.17.21`. Major-version
   bumps are flagged so you can check for breaking changes first. When no
   fix exists, the report says so.
 - Major updates from `npm outdated`, listed individually; minor updates
   are only counted in the header line.
-- **License summary** — counts by license read from
+- **License summary**: counts by license read from
   `node_modules/*/package.json` (no network), with non-permissive
-  licenses (GPL/AGPL/LGPL/SSPL, …) flagged as a warning. If
+  licenses (GPL/AGPL/LGPL/SSPL, and others) flagged as a warning. If
   `node_modules` is absent, the report says
   "licenses unavailable (run npm install)".
 
@@ -188,7 +213,7 @@ Read-only: it prints a report and never writes to the repo.
 `--close` adds closing to the report. Dry run is the default: it lists
 exactly which stale issues and PRs would be closed and why (days stale
 and the threshold each one crossed), and closes nothing. Only
-`--close --apply` actually closes them — each one gets a short comment
+`--close --apply` actually closes them. Each one gets a short comment
 ("Closing as stale: no update in N days (threshold: M days)") and is
 then closed via the GitHub API. `--close --apply` needs a token with
 repo scope and fails before doing any work without one; `--dry-run`
@@ -216,10 +241,10 @@ that date count. Output is a ranked table (most commits first).
 
 A repo health scorecard, 0–100, across four areas worth 25 points each:
 
-- **Documentation** — README, license (SPDX known), CONTRIBUTING guide, code of conduct.
-- **Automation** — CI workflow files, issue templates, pull request template.
-- **Responsiveness** — median time to first response on a sample of recent issues, and how much is stale.
-- **Community** — open/closed issue and PR ratio, and bus factor: the top contributor's share of counted commits (over 50% is flagged as a risk).
+- **Documentation**: README, license (SPDX known), CONTRIBUTING guide, code of conduct.
+- **Automation**: CI workflow files, issue templates, pull request template.
+- **Responsiveness**: median time to first response on a sample of recent issues, and how much is stale.
+- **Community**: open/closed issue and PR ratio, and bus factor: the top contributor's share of counted commits (over 50% is flagged as a risk).
 
 ```sh
 maintainer-kit health mq050831/maintainer-kit
@@ -260,17 +285,17 @@ maintainer-kit doctor --json
 
 It checks:
 
-- **GitHub token** — calls the rate-limit endpoint
+- **GitHub token**: calls the rate-limit endpoint
   (`GET /rate_limit`) and reports remaining/limit/reset. With no token
   it warns ("no token (public data only, 60 req/h)") instead of
   failing, since public data still works. A rejected token fails.
-- **Config file** — the nearest `.maintainerkit.json` (searched upward
+- **Config file**: the nearest `.maintainerkit.json` (searched upward
   from the working directory) must be valid JSON. With no file it warns
   and reports "no config file, using defaults".
-- **Node.js and npm** — Node must be 22.18 or later; `npm --version`
+- **Node.js and npm**: Node must be 22.18 or later; `npm --version`
   must succeed. A missing npm only warns (everything but `audit`
   works without it).
-- **Cache directory** — when `MAINTAINER_KIT_CACHE_DIR` is set, the
+- **Cache directory**: when `MAINTAINER_KIT_CACHE_DIR` is set, the
   directory must be writable (checked by writing and removing a probe
   file). Unset means caching is off, which is fine.
 
@@ -291,7 +316,7 @@ maintainer-kit config init --force   # overwrite an existing file
 
 Refuses to overwrite an existing `.maintainerkit.json` without
 `--force`, so a hand-tuned config is never clobbered by accident. The
-scaffolded file loads exactly like the defaults — `_comment` is
+scaffolded file loads exactly like the defaults. `_comment` is
 documentation only and ignored by the loader.
 
 ## `weekly <owner/repo> [--json]`
@@ -329,7 +354,7 @@ maintainer-kit release mq050831/maintainer-kit --version v0.2.0 --apply --json
 `--since` sets the range the notes cover (merged PRs after that tag);
 without it, all recent merged PRs are covered. If `--since` names a
 tag that doesn't exist, the CLI warns on stderr and covers all merged
-PRs instead — check the tag name or drop `--since`.
+PRs instead. Check the tag name or drop `--since`.
 
 Dry run is the default: it prints the exact tag, title, and body that
 would be created and creates nothing. `--apply` creates the release
@@ -342,8 +367,8 @@ fails before doing any work. `--dry-run` wins over `--apply`, so
 Generate a self-contained static HTML dashboard for a repo: health score
 gauge (CSS conic-gradient), top-contributors bar chart (canvas, inline
 JS), stale items, recent merged PRs, activity timeline, top reviewers,
-label distribution, achievements preview, a quick-actions card, and —
-with `--audit` — the local checkout's dependency audit. The HTML has
+label distribution, achievements preview, a quick-actions card, and,
+with `--audit`, the local checkout's dependency audit. The HTML has
 inline CSS/JS only and loads no external resources, so it opens from
 disk. It follows the brand palette in `docs/design.md` (navy/teal/amber,
 dot-grid background, card sections, embedded PNG icons, no emoji, no
@@ -388,7 +413,7 @@ Read-only.
 ## `milestone <owner/repo> [--milestone <title>] [--json]`
 
 Progress report for open milestones: percent complete (whole %, 0/0
-reports 0%), open/closed counts, and due status — `overdue` (past due),
+reports 0%), open/closed counts, and due status: `overdue` (past due),
 `due-soon` (due in 0–7 days), `on-track` (more than 7 days out), or
 `no-due-date`. `--milestone <title>` reports only that milestone.
 
@@ -444,7 +469,7 @@ Read-only.
 ## `demo [command] [--json] [--out <file>]`
 
 Offline demo mode: runs the read-only commands against built-in fixture
-data — no network, no token. The fastest way to see what the tool does.
+data. No network, no token. The fastest way to see what the tool does.
 Bare `demo` prints the list of demo commands.
 
 ```sh
@@ -480,7 +505,7 @@ maintainer-kit --version
 
 Activity trends over time: commits, PRs opened, and issues opened per
 week over the last N weeks (default 8, max 52), rendered as plain-text
-bar charts — one chart per metric, oldest week first. Weeks are counted
+bar charts: one chart per metric, oldest week first. Weeks are counted
 back from today, so the last week is the current (partial) week.
 
 ```sh
@@ -510,7 +535,7 @@ maintainer-kit compare facebook/react microsoft/vscode --json
 ```
 
 Both arguments must be `owner/repo` (a GitHub URL works too), and they
-must be two different repos — passing the same repo twice is an error.
+must be two different repos. Passing the same repo twice is an error.
 Read-only. The audit summary is the hygiene signals the health check
 already gathers (license, README, CI workflows); a full dependency
 audit needs a local checkout, so run `maintainer-kit audit` in each
@@ -531,14 +556,14 @@ maintainer-kit deps --dir ../some-other-project --json
 
 The report includes:
 
-- **Freshness score 0–100** — up-to-date dependencies score 100,
+- **Freshness score 0–100**: up-to-date dependencies score 100,
   minor-behind 60, major-behind 20, averaged over dependencies whose
   status is known. It is `n/a` when nothing is known (registry
   unreachable) or there are no direct dependencies.
-- **Outdated table** — current, wanted (highest version satisfying the
+- **Outdated table**: current, wanted (highest version satisfying the
   declared range), and latest for each outdated package, with the
   update classed as `minor` or `major`.
-- **Registry failure warning** — if the registry cannot be reached, the
+- **Registry failure warning**: if the registry cannot be reached, the
   report says so and that it is incomplete, instead of silently
   showing everything as up to date (same rule as `audit`). The
   registry base URL can be overridden with
@@ -562,19 +587,19 @@ maintainer-kit insights facebook/react --json
 
 The report includes:
 
-- **Bus factor** — the smallest number of top contributors whose
+- **Bus factor**: the smallest number of top contributors whose
   commits together make up at least half of all commits: how many
   people the project cannot afford to lose at once.
-- **Concentration** — top contributor share and top-3 share.
-- **Single-maintainer risk** — `none` / `moderate` (top share ≥ 35%) /
+- **Concentration**: top contributor share and top-3 share.
+- **Single-maintainer risk**: `none` / `moderate` (top share ≥ 35%) /
   `high` (≥ 50%) / `critical` (≥ 80%). At `high` or `critical` the
   report carries a plain-language warning naming the contributor.
-- **First-time vs returning** — contributors whose first commit (in
+- **First-time vs returning**: contributors whose first commit (in
   the analysed history) falls inside the window count as first-time,
   the rest as returning. `--since` sets the window start (ISO date);
   without it, the last 90 days are used.
 
 The analysis covers the latest 300 commits (the `listCommits` cap),
 so on very active repos the counts are lower bounds and the report
-says so — a contributor whose earlier commits fell outside that
+says so. A contributor whose earlier commits fell outside that
 window can look first-time. Read-only.

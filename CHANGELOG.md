@@ -3,7 +3,7 @@
 All notable changes to maintainer-kit are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): each
 release lists Added / Changed / Fixed, dated by the day the work landed
-on `main`. (No git tags have been published yet — versions are dated by
+on `main`. (No git tags have been published yet. Versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
@@ -59,7 +59,7 @@ contributor recognition, and a visual identity. Test suite grew from
   optional local dependency audit (`--audit`). Self-contained (inline
   CSS/JS, no external requests), interactive (light/dark theme toggle,
   view tabs, stale filters, contributor sorting, per-card collapse,
-  Export JSON, Print, Copy summary), PNG icons only — no SVG.
+  Export JSON, Print, Copy summary), PNG icons only, no SVG.
 - Offline demo mode (`demo`): every read-only command runs on built-in
   fixture data with no network and no token. `demo` with no subcommand
   lists the 13 demoable commands.
@@ -72,9 +72,9 @@ contributor recognition, and a visual identity. Test suite grew from
 - Label sync (`labels [sync]`): syncs the `labels` section of
   `.maintainerkit.json` to the repo (create missing, update mismatched);
   dry run by default, `--apply` writes.
-- Contributor recognition: achievements (`achievements` — First PR,
+- Contributor recognition: achievements (`achievements`: First PR,
   Ten PRs, Reviewer, Bug Hunter, Docs Hero, Streak Keeper, Night Owl,
-  Weekend Warrior, Comeback Kid), leaderboard (`leaderboard` — points =
+  Weekend Warrior, Comeback Kid), leaderboard (`leaderboard`: points =
   commits × 1 + merged PRs × 5 + reviews × 2; tiers Core / Regular /
   Rising / Newcomer; `--season <days>`), `motivate` (random
   encouragement line, `--seed <n>` for a reproducible one).
@@ -161,12 +161,12 @@ by default.
 
 ### Added
 
-- `pr-review <owner/repo> <n>`: PR diff summary — files changed, risk
+- `pr-review <owner/repo> <n>`: PR diff summary: files changed, risk
   areas (security-sensitive paths, migrations, lockfiles, CI changes,
   diff size), test gaps, suggested reviewers from recent committers.
 - `triage <owner/repo>`: keyword-based issue labelling and priority
-  (security → P0, crash/data loss → P0, bug → P1, performance → P1,
-  feature → P2, docs/question → P3), near-duplicate flagging,
+  (security: P0, crash/data loss: P0, bug: P1, performance: P1,
+  feature: P2, docs/question: P3), near-duplicate flagging,
   `--dry-run` by default, `--apply` writes labels back.
 - `release-notes <owner/repo>`: merged PRs grouped into Features /
   Bug fixes / Documentation / Other, with breaking changes,

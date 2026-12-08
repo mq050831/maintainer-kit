@@ -3,7 +3,7 @@
 maintainer-kit works with zero configuration, but a repo can tune its
 rules with an optional `.maintainerkit.json` file. The CLI searches
 upward from the working directory for the file; the first one found wins.
-Missing file → built-in defaults. Invalid JSON → a clear error naming
+Missing file: built-in defaults apply. Invalid JSON: a clear error naming
 the file.
 
 ## Format
@@ -53,16 +53,16 @@ the file.
 
 When no config file is found, these apply:
 
-| Field | Default |
-| --- | --- |
-| `riskPaths` | `auth`, `security`, `token`, `password`, `secret`, `credential`, `crypto`, `session`, `permission`, `oauth` |
-| `triageLabels` | Label → keywords that trigger it: `security` → [`security`]; `bug` → [`bug`]; `performance` → [`performance`]; `enhancement` → [`enhancement`]; `documentation` → [`documentation`]; `question` → [`question`] |
-| `staleDaysIssue` | `30` |
-| `staleDaysPR` | `14` |
-| `staleExemptLabels` | `pinned`, `wontfix`, `blocked` |
-| `generatedFilePatterns` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Gemfile.lock`, `Cargo.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.snap`, `dist/`, `build/`, `generated/`, `vendor/`, `__generated__/` |
-| `testDirs` | `test`, `tests`, `__tests__`, `spec` |
-| `labels` | 12 built-in labels (`bug`, `security`, `enhancement`, `documentation`, `question`, `performance`, `triage-needed`, `good-first-issue`, `priority:P0`–`priority:P3`) with colors and descriptions |
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `riskPaths` | `auth`, `security`, `token`, `password`, `secret`, `credential`, `crypto`, `session`, `permission`, `oauth` | Extra path patterns treated as security-sensitive in `pr-review` |
+| `triageLabels` | Label to keywords that trigger it: `security`: [`security`]; `bug`: [`bug`]; `performance`: [`performance`]; `enhancement`: [`enhancement`]; `documentation`: [`documentation`]; `question`: [`question`] | Label to keywords that trigger it |
+| `staleDaysIssue` | `30` | Days without an update before an issue counts as stale |
+| `staleDaysPR` | `14` | Days without an update before a PR counts as stale |
+| `staleExemptLabels` | `pinned`, `wontfix`, `blocked` | Labels that exempt an issue/PR from staleness |
+| `generatedFilePatterns` | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Gemfile.lock`, `Cargo.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.snap`, `dist/`, `build/`, `generated/`, `vendor/`, `__generated__/` | Patterns for generated files, excluded from `pr-review` risk scoring |
+| `testDirs` | `test`, `tests`, `__tests__`, `spec` | Directories that hold tests, used to detect missing tests in `pr-review` |
+| `labels` | 12 built-in labels (`bug`, `security`, `enhancement`, `documentation`, `question`, `performance`, `triage-needed`, `good-first-issue`, `priority:P0`–`priority:P3`) with colors and descriptions | Label definitions kept in sync with the repo by `labels sync` |
 
 ## Merge rules
 
@@ -70,7 +70,7 @@ When no config file is found, these apply:
   default value.
 - Array fields (`riskPaths`, `staleExemptLabels`,
   `generatedFilePatterns`, `testDirs`) are **replaced wholesale** when
-  set — include the defaults you still want.
+  set. Include the defaults you still want.
 - `triageLabels` is **shallow-merged**: your keys add to (or override)
   the defaults, key by key.
 - `labels` is **shallow-merged** the same way: your labels add to (or
@@ -82,7 +82,7 @@ When no config file is found, these apply:
 
 ## Example
 
-This repo ships its own config at the repository root — see
+This repo ships its own config at the repository root. See
 [`.maintainerkit.json`](../.maintainerkit.json). It adds the
 `.github/workflows` directory and `workflow` to the risk paths, relaxes
 the stale thresholds to 60 days for issues and 30 for PRs, adds
@@ -92,12 +92,8 @@ list with a shorter one (`package-lock.json`, `dist/`, `*.min.js`,
 
 ## Environment variables
 
-- `GITHUB_TOKEN` / `GH_TOKEN` — GitHub token for private repos, higher
-  rate limits, and any write (`--apply`, `--comment`). `--token` wins
-  over both.
-- `MAINTAINER_KIT_TIMEOUT_MS` — per-request timeout for GitHub API
-  calls, in milliseconds (default 30000). A timed-out request fails
-  with a clear error instead of hanging.
-- `MAINTAINER_KIT_CACHE_DIR` — opt-in directory for caching GET
-  responses (1-hour TTL by default); `MAINTAINER_KIT_CACHE_TTL_MS`
-  overrides the TTL. Off by default; errors are never cached.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GITHUB_TOKEN` / `GH_TOKEN` | unset | GitHub token for private repos, higher rate limits, and any write (`--apply`, `--comment`). `--token` wins over both. |
+| `MAINTAINER_KIT_TIMEOUT_MS` | `30000` | Per-request timeout for GitHub API calls, in milliseconds. A timed-out request fails with a clear error instead of hanging. |
+| `MAINTAINER_KIT_CACHE_DIR` | off | Opt-in directory for caching GET responses (1-hour TTL by default); `MAINTAINER_KIT_CACHE_TTL_MS` overrides the TTL. Errors are never cached. |

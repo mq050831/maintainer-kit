@@ -1,19 +1,19 @@
-# maintainer-kit v0.2.0 — release notes (draft)
+# maintainer-kit v0.2.0: release notes (draft)
 
 > Paste into the GitHub release for tag `v0.2.0`. Tag the release with
-> `git tag v0.2.0 && git push origin v0.2.0` first — no tags have been
+> `git tag v0.2.0 && git push origin v0.2.0` first. No tags have been
 > published yet. Full changelog: [CHANGELOG.md](../CHANGELOG.md).
 
 ## What's new
 
 v0.2.0 turns a four-command tool into a full maintainer workbench:
 **20 commands** (up from 4), an offline demo mode, a static HTML
-dashboard, contributor recognition, and a visual identity — still zero
+dashboard, contributor recognition, and a visual identity. Still zero
 runtime dependencies, still read-only by default.
 
 ### Dashboard
 
-`dashboard` generates a self-contained static HTML page — health gauge,
+`dashboard` generates a self-contained static HTML page: health gauge,
 contributor chart, stale items, recent merged PRs, activity timeline,
 top reviewers, label distribution, achievements preview, quick actions,
 and an optional local dependency audit (`--audit`). Inline CSS/JS only,
@@ -36,37 +36,31 @@ maintainer-kit demo dashboard --out demo.html
 
 ### Know what needs a human first
 
-- `review-queue` — open PRs ranked by review urgency (age, wait time,
-  diff size, review state, check status).
-- `milestone` — progress of open milestones with due status
-  (`overdue` / `due-soon` / `on-track` / `no-due-date`).
-- `labels [sync]` — sync the `labels` section of
-  `.maintainerkit.json` to the repo. Dry run by default.
+| Command | What it does |
+| --- | --- |
+| `review-queue` | Open PRs ranked by review urgency (age, wait time, diff size, review state, check status). |
+| `milestone` | Progress of open milestones with due status (`overdue` / `due-soon` / `on-track` / `no-due-date`). |
+| `labels [sync]` | Sync the `labels` section of `.maintainerkit.json` to the repo. Dry run by default. |
 
 ### Recognize contributors
 
-- `achievements` — earned badges: First PR, Ten PRs, Reviewer, Bug
-  Hunter, Docs Hero, Streak Keeper, Night Owl, Weekend Warrior,
-  Comeback Kid.
-- `leaderboard` — ranked board with tiers (Core / Regular / Rising /
-  Newcomer); `--season <days>` for a time-boxed board.
-- `motivate` — a random encouragement line; `--version` now prints a
-  rotating daily maintainer tip alongside the version.
+| Command | What it does |
+| --- | --- |
+| `achievements` | Earned badges: First PR, Ten PRs, Reviewer, Bug Hunter, Docs Hero, Streak Keeper, Night Owl, Weekend Warrior, Comeback Kid. |
+| `leaderboard` | Ranked board with tiers (Core / Regular / Rising / Newcomer); `--season <days>` for a time-boxed board. |
+| `motivate` | A random encouragement line; `--version` now prints a rotating daily maintainer tip alongside the version. |
 
 ### The daily workflow, finished
 
-- `doctor` — setup check (token, config, Node/npm, cache) with a fix
-  hint per item.
-- `config init` — scaffold a commented `.maintainerkit.json`.
-- `weekly` — health + stale + contributors in one digest.
-- `release` — create a GitHub release from generated notes (dry run
-  by default).
-- `stale`, `contributors`, `health`, `first-issue` — the queue, the
-  people, the scorecard, and the on-ramp for newcomers.
-- `release-notes --changelog` / `--write` — Keep-a-Changelog output
-  and safe prepends to `CHANGELOG.md`.
-- `pr-review --comment`, `triage --close-duplicates` — the two opt-in
-  writes, both gated behind explicit flags.
+| Command | What it does |
+| --- | --- |
+| `doctor` | Setup check (token, config, Node/npm, cache) with a fix hint per item. |
+| `config init` | Scaffold a commented `.maintainerkit.json`. |
+| `weekly` | Health + stale + contributors in one digest. |
+| `release` | Create a GitHub release from generated notes (dry run by default). |
+| `stale`, `contributors`, `health`, `first-issue` | The queue, the people, the scorecard, and the on-ramp for newcomers. |
+| `release-notes --changelog` / `--write` | Keep-a-Changelog output and safe prepends to `CHANGELOG.md`. |
+| `pr-review --comment`, `triage --close-duplicates` | The two opt-in writes, both gated behind explicit flags. |
 
 ### Under the hood
 
@@ -88,5 +82,5 @@ maintainer-kit demo dashboard --out demo.html
 - The new commands are additive; the only new file a repo gains is
   the optional `.maintainerkit.json` from `config init`.
 - The README, command reference, examples, troubleshooting guide, and
-  changelog are all in the repo — start with
+  changelog are all in the repo. Start with
   `maintainer-kit demo health`.

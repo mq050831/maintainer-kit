@@ -4,8 +4,15 @@ Complete walkthroughs with genuine output, run on 2026-12-08. Commands
 were run as `node dist/cli.js <command>` from a checkout of this repo;
 `maintainer-kit <command>` is the same thing once the tool is linked.
 Long outputs are trimmed to the informative part and marked as such.
-Live numbers (issue counts, PR numbers, commit counts) change over time
-— the shape of the output is what to rely on.
+Live numbers (issue counts, PR numbers, commit counts) change over time.
+The shape of the output is what to rely on.
+
+| # | Walkthrough | Commands |
+| --- | --- | --- |
+| 1 | First run: check your setup, then try the demo | `doctor`, `demo` |
+| 2 | Triage a big repo, dry run first | `triage` |
+| 3 | The morning digest: weekly report on your own repo | `weekly` |
+| 4 | Dashboard and offline audit fallback | `dashboard`, `audit` |
 
 ## 1. First run: check your setup, then try the demo
 
@@ -31,7 +38,7 @@ $ maintainer-kit doctor
 ```
 
 The token warning is expected: public repos work without one, at
-60 requests/hour. Then the demo — same shape as a live run, on a
+60 requests/hour. Then the demo: same shape as a live run, on a
 fictional repo (`demo/maintainer-kit`):
 
 ```sh
@@ -65,9 +72,9 @@ $ maintainer-kit demo health
 (`pr-review`, `triage`, `release-notes`, `stale`, `contributors`,
 `health`, `first-issue`, `audit`, `weekly`, `labels`, `achievements`,
 `leaderboard`, `dashboard`). It never writes anything and never
-contacts GitHub — `--apply` is refused in demo mode.
+contacts GitHub. `--apply` is refused in demo mode.
 
-## 2. Triage a big repo — dry run first
+## 2. Triage a big repo: dry run first
 
 Triage of `facebook/react` (public, no token). The full run lists every
 open issue; the first two entries are shown here, trimmed.
@@ -106,15 +113,15 @@ Notes from this run:
 
 - "Custom labels matched: documentation" appears when a
   `.maintainerkit.json` in the working directory defines a custom
-  `documentation` label rule — the repo's own config was picked up
+  `documentation` label rule. The repo's own config was picked up
   because the command ran from this checkout. Run from another
   directory (or with no config file) and that line disappears.
 - Near-duplicates are flagged inline, e.g. issue #38662 carried
-  `Possible duplicates: #38661 “Docs: clarify React Server Components
-  guidance for TypeScript 5” (0.7)`.
+  `Possible duplicates: #38661 "Docs: clarify React Server Components
+  guidance for TypeScript 5" (0.7)`.
 - Nothing is written in a dry run. To apply, re-run with a token:
   `GITHUB_TOKEN=ghp_... maintainer-kit triage facebook/react --apply`
-  (only do this on a repo you own or maintain — never `--apply`
+  (only do this on a repo you own or maintain. Never `--apply`
   against a repo you don't own).
 
 ## 3. The morning digest: weekly report on your own repo
@@ -188,7 +195,7 @@ With `--json`, the same digest prints as one object (`repo`,
 ## 4. Dashboard + offline audit fallback
 
 Generate the static HTML dashboard for this repo and open it in a
-browser — no server needed:
+browser. No server needed:
 
 ```sh
 $ maintainer-kit dashboard mq050831/maintainer-kit --out /tmp/mk-dashboard.html
@@ -198,7 +205,7 @@ Wrote dashboard to /tmp/mk-dashboard.html
 The file is a single self-contained page (76 KB for this repo):
 health gauge at 46/100, contributor chart, stale lists, recent merged
 PRs, activity timeline, top reviewers, label distribution, achievements
-preview, quick actions — with a light/dark toggle, view tabs, and
+preview, quick actions, with a light/dark toggle, view tabs, and
 Export JSON / Print / Copy summary buttons. It loads no external
 resources and contains no SVG (icons are embedded PNG).
 
@@ -238,10 +245,8 @@ runs the audit on fixture data with no network at all.
 
 ## More examples
 
-- The README's [Example output](../README.md#example-output) section
-  shows a real `pr-review` of `microsoft/vscode` PR #352415 and a real
-  `health` scorecard for this repo (re-verified 2026-12-08).
-- Every command in the [command reference](commands.md) has a usage
-  example; the `--json` flag works on all of them.
-- `demo <command>` reproduces the shape of any read-only command's
-  output offline — useful for docs, tests, and trying flags safely.
+| Example | Where | What it shows |
+| --- | --- | --- |
+| Real `pr-review` and `health` output | [README Example output](../README.md#example-output) | A real `pr-review` of `microsoft/vscode` PR #352415 and a real `health` scorecard for this repo (re-verified 2026-12-08). |
+| Usage example per command | [Command reference](commands.md) | Every command has a usage example; the `--json` flag works on all of them. |
+| Offline output shape | `demo <command>` | Reproduces the shape of any read-only command's output offline. Useful for docs, tests, and trying flags safely. |

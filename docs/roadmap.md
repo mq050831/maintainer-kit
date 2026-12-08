@@ -35,7 +35,7 @@ for what each released version actually contains.
 
 ## Deliberately not planned
 
-- No hosted service, no accounts, no telemetry — the tool is a local
+- No hosted service, no accounts, no telemetry. The tool is a local
   CLI and stays one.
 - No AI review or generated text: every decision is rule-based and
   printed in the output so it can be checked.

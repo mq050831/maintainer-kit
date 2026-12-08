@@ -1,9 +1,9 @@
-# Design — brand palette and assets
+# Design: brand palette and assets
 
 maintainer-kit has one small brand system, shared by the README, the
 hero banner, and the static HTML dashboard. Keep it consistent: if you
 add a new visual surface (screenshot, diagram, slide), use these colors
-and these assets — do not invent a new palette.
+and these assets. Do not invent a new palette.
 
 ## Palette
 
@@ -23,11 +23,11 @@ muted teal foliage and a soft amber dusk glow.
 ## Natural watercolor direction
 
 The brand visuals are natural, elegant, and restrained: a real
-squirrel — never blocky, geometric, or cartoonish — rendered as a
+squirrel, never blocky, geometric, or cartoonish, rendered as a
 single flowing line drawing for the logo and as soft watercolor for
 the banners, in muted teal and warm amber on deep navy, with generous
 clean negative space and no text inside the artwork itself. The
-palette does not change — the natural treatment is the new element.
+palette does not change. The natural treatment is the new element.
 Keep the same direction on any future visual: organic shapes, calm
 harmonious colors, the squirrel as the only figurative element, no
 text inside the artwork itself.
@@ -41,27 +41,27 @@ share only the palette.
 ## PNG asset inventory
 
 All brand assets are PNG files under `docs/assets/`. There are no SVG
-assets anywhere in the project — see the No-SVG rule below.
+assets anywhere in the project. See the No-SVG rule below.
 
 | Path | Purpose |
 | --- | --- |
-| `docs/assets/logo.png` | The logo: a sitting squirrel drawn as a single flowing line in light teal on deep navy, with a large gracefully curved tail and one small amber acorn. The mark is the whole logo — there is no separate wordmark file. README hero, centered, displayed at 120 px. It reads cleanly at 120 px and 48 px; at 32 px the silhouette still reads as a squirrel, though the eye and acorn drop out. Do not recolor, stretch, or add a background box. |
-| `docs/assets/banner.png` | The hero banner: a soft watercolor scene — a natural amber-brown squirrel on a slender branch with sparse teal and amber leaves, on a deep navy watercolor wash, subject on the right with open space on the left. No text. README hero, full width, directly under the badge row. |
-| `docs/assets/banner-glass.png` | The companion banner: a light watercolor forest-dusk scene — a natural red squirrel on a mossy branch in a misty teal forest, with a warm amber dusk glow on the right and open space in the middle. No text. README "Feature tour" header. The filename is historical (it previously held a Liquid Glass variant); the image is now the light watercolor companion to `banner.png`. |
-| `docs/assets/features-strip.png` | The features strip: the line-art logo on the left and the six feature icons in a row — magnifier/check, inbox, rocket, heart/pulse, trophy, dashboard grid — as flat panels on deep navy with a soft teal glow. Composed from the real logo and icon files, not generated as one image. README "Feature tour", above the dashboard gallery. |
-| `docs/assets/icons/review.png` | Review feature icon — magnifier with a check mark. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/triage.png` | Triage feature icon — inbox with a tag. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/release.png` | Releases feature icon — rocket. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/health.png` | Health feature icon — heart with a pulse line. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/achievements.png` | Achievements feature icon — trophy. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/dashboard.png` | Dashboard feature icon — grid layout. Feature showcase, displayed at 48 px. |
-| `docs/assets/icons/contributors.png` | Contributors icon — three people with an amber star. Dashboard "Top contributors" section. |
-| `docs/assets/icons/activity.png` | Activity icon — rising pulse line with amber dots. Dashboard activity timeline. |
-| `docs/assets/icons/labels.png` | Labels icon — tag with an amber ring. Dashboard label distribution. |
-| `docs/assets/icons/reviewers.png` | Reviewers icon — three people avatars. Dashboard "Top reviewers" section. |
-| `docs/assets/icons/stale.png` | Stale icon — clock and hourglass. Dashboard stale items. |
-| `docs/assets/icons/prs.png` | Pull-requests icon — branch lines merging at an amber node. Dashboard merged PRs. |
-| `docs/assets/icons/trends.png` | Trends icon — rising bars with an upward arrow (teal outlines, solid amber bar). Dashboard Trends section. |
+| `docs/assets/logo.png` | The logo: a sitting squirrel drawn as a single flowing line in light teal on deep navy, with a large gracefully curved tail and one small amber acorn. The mark is the whole logo. There is no separate wordmark file. README hero, centered, displayed at 120 px. It reads cleanly at 120 px and 48 px; at 32 px the silhouette still reads as a squirrel, though the eye and acorn drop out. Do not recolor, stretch, or add a background box. |
+| `docs/assets/banner.png` | The hero banner: a soft watercolor scene: a natural amber-brown squirrel on a slender branch with sparse teal and amber leaves, on a deep navy watercolor wash, subject on the right with open space on the left. No text. README hero, full width, directly under the badge row. |
+| `docs/assets/banner-glass.png` | The companion banner: a light watercolor forest-dusk scene: a natural red squirrel on a mossy branch in a misty teal forest, with a warm amber dusk glow on the right and open space in the middle. No text. README "Feature tour" header. The filename is historical (it previously held a Liquid Glass variant); the image is now the light watercolor companion to `banner.png`. |
+| `docs/assets/features-strip.png` | The features strip: the line-art logo on the left and the six feature icons in a row: magnifier/check, inbox, rocket, heart/pulse, trophy, dashboard grid, as flat panels on deep navy with a soft teal glow. Composed from the real logo and icon files, not generated as one image. README "Feature tour", above the dashboard gallery. |
+| `docs/assets/icons/review.png` | Review feature icon: magnifier with a check mark. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/triage.png` | Triage feature icon: inbox with a tag. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/release.png` | Releases feature icon: rocket. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/health.png` | Health feature icon: heart with a pulse line. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/achievements.png` | Achievements feature icon: trophy. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/dashboard.png` | Dashboard feature icon: grid layout. Feature showcase, displayed at 48 px. |
+| `docs/assets/icons/contributors.png` | Contributors icon: three people with an amber star. Dashboard "Top contributors" section. |
+| `docs/assets/icons/activity.png` | Activity icon: rising pulse line with amber dots. Dashboard activity timeline. |
+| `docs/assets/icons/labels.png` | Labels icon: tag with an amber ring. Dashboard label distribution. |
+| `docs/assets/icons/reviewers.png` | Reviewers icon: three people avatars. Dashboard "Top reviewers" section. |
+| `docs/assets/icons/stale.png` | Stale icon: clock and hourglass. Dashboard stale items. |
+| `docs/assets/icons/prs.png` | Pull-requests icon: branch lines merging at an amber node. Dashboard merged PRs. |
+| `docs/assets/icons/trends.png` | Trends icon: rising bars with an upward arrow (teal outlines, solid amber bar). Dashboard Trends section. |
 | `docs/assets/icons-embed/` | Small (48 px logo 96 px) downscaled copies of the logo and icons, used only for base64 embedding in the generated dashboard HTML so the file stays small. Regenerate from the 256 px originals if an icon changes. |
 | `docs/assets/dashboard-screenshot-light.png` | Reference screenshot of a live dashboard (light theme): health gauge, contributor chart, stale items, and recent merged PRs. README "Feature tour" gallery. |
 | `docs/assets/dashboard-screenshot-dark.png` | Reference screenshot of a live dashboard (dark theme): same content as the light screenshot. README "Feature tour" gallery. |
@@ -70,7 +70,7 @@ assets anywhere in the project — see the No-SVG rule below.
 
 The six feature icons share one visual language so they read as a set:
 same line style, same teal/amber palette, same proportions. Do not use
-emoji as icons in the hero or features sections — the PNG icons are the
+emoji as icons in the hero or features sections. The PNG icons are the
 visual language there.
 
 ## No-SVG rule
@@ -81,7 +81,7 @@ logo, and no SVG icons.
 
 Reason: the user explicitly rejects SVG for this project and wants the
 visual identity in PNG only. This is a preference, not a technical
-limitation — it applies even where SVG would be the conventional
+limitation. It applies even where SVG would be the conventional
 choice (logo, icons, the dashboard gauge).
 
 What this means in practice:
@@ -96,7 +96,7 @@ What this means in practice:
   the rule it satisfies.
 - New assets are added as PNG. If a tool only exports SVG, convert it
   to PNG before committing.
-- Do not reintroduce SVG to "fix" a rendering quirk — fix the PNG or
+- Do not reintroduce SVG to "fix" a rendering quirk. Fix the PNG or
   the CSS instead.
 
 ### Enforcement
@@ -118,7 +118,7 @@ and the README use the same six hex values above. The dashboard is
 styled in the Liquid Glass language: translucent frosted-glass cards
 (`backdrop-filter: blur(20px) saturate(170%)`) floating over a rich
 colourful mesh-gradient backdrop, with specular inset highlights,
-gradient borders, and a teal → amber → violet → sky accent bar under
+gradient borders, and a teal, amber, violet, and sky accent bar under
 the hero. The theme toggle switches `html[data-theme]` between light
 and dark (default follows `prefers-color-scheme`, choice saved in
 `localStorage`); the dark theme is dark glass (`#0b1120` base) over
@@ -130,7 +130,7 @@ theme. See "Dashboard" below for the full variable list.
 
 The dashboard (`src/dashboard.ts`, `renderDashboard()`) is a single
 self-contained HTML file: inline CSS and inline JS only, zero external
-requests — no stylesheets, scripts, fonts, or images loaded from the
+requests. No stylesheets, scripts, fonts, or images loaded from the
 network. The design tokens live in one `:root` block; the dark theme
 overrides the same variables inside
 `html[data-theme="dark"]`, set by the theme toggle (default follows
@@ -170,18 +170,18 @@ same in both themes.
 
 - Typography scale: `h1` 30 px, `h2` 21 px, `h3` 16 px, body 15 px,
   meta/empty text 13–14 px; line-height 1.55 (headings 1.2–1.35).
-- Spacing scale `--space-1` … `--space-6` (4/8/12/16/24/32 px).
+- Spacing scale `--space-1` to `--space-6` (4/8/12/16/24/32 px).
 - Every section is a glass card: translucent gradient background,
   1 px gradient border, `20px` corners, specular inset top highlight
   and soft shadow; cards lift and glow slightly on hover.
 - Page background: the `--mesh` gradient (teal, amber, violet, sky,
-  pink radial glows) — no image file, no external request. The glass
+  pink radial glows). No image file, no external request. The glass
   is translucent enough for the mesh to show through at the edges.
 - Motion: tab panels fade/slide in (`panel-in`, 0.35s), buttons lift
   on hover and press to `scale(0.97)`, all surfaces cross-fade on
   theme toggle (0.35s); `prefers-reduced-motion` disables animation.
 - Empty states: a dashed glass panel with the section icon and a
-  friendly message (e.g. "No items stale for 90+ days — nice work!").
+  friendly message (e.g. "No items stale for 90+ days. Nice work!").
 - Print CSS flattens the glass to solid white so the page prints
   cleanly.
 - Tables: muted header row, `white-space: nowrap` on headers and on
@@ -218,7 +218,7 @@ URI (small copies in `docs/assets/icons-embed/`, generated from the
 | Quick actions | `icons/dashboard.png` |
 
 If an icon file is missing at generation time, the dashboard falls
-back to a plain CSS letter tile — never to SVG. No emoji anywhere in
+back to a plain CSS letter tile. Never to SVG. No emoji anywhere in
 the dashboard output.
 
 ### Gauge and chart

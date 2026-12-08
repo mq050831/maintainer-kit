@@ -2,19 +2,19 @@
 
 maintainer-kit is a small, dependency-free CLI that automates the four
 jobs open-source maintainers repeat every week: reviewing pull requests,
-triaging issues, writing release notes, and auditing dependencies — plus
-stale tracking, contributor summaries, a repo health scorecard, and
-good-first-issue ranking.
+triaging issues, writing release notes, and auditing dependencies. It
+also covers stale tracking, contributor summaries, a repo health
+scorecard, and good-first-issue ranking.
 
-- [Command reference](commands.md) — every command, flag, and output format.
-- [Configuration](configuration.md) — the optional `.maintainerkit.json`
+- [Command reference](commands.md): every command, flag, and output format.
+- [Configuration](configuration.md): the optional `.maintainerkit.json`
   file: risk paths, triage labels, stale thresholds, generated files.
-- [Design](design.md) — brand palette, logo and icon usage; the rule
+- [Design](design.md): brand palette, logo and icon usage, and the rule
   that the dashboard and README share the same palette.
-- [Examples](examples.md) — complete walkthroughs with genuine output.
-- [Troubleshooting](troubleshooting.md) — real error messages and fixes.
-- [Roadmap](roadmap.md) — what shipped and what's planned.
-- [Changelog](../CHANGELOG.md) — what each version changed.
+- [Examples](examples.md): complete walkthroughs with genuine output.
+- [Troubleshooting](troubleshooting.md): real error messages and fixes.
+- [Roadmap](roadmap.md): what shipped and what is planned.
+- [Changelog](../CHANGELOG.md): what each version changed.
 
 ## Quick start
 
