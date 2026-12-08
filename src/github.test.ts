@@ -881,3 +881,129 @@ test('tagCommitDate returns null for an unknown tag', async () => {
   const gh = new GitHub();
   assert.equal(await gh.tagCommitDate('o', 'r', 'nope'), null);
 });
+
+// ---------------------------------------------------------------------------
+// listReviews / checkRuns (review queue), listMilestones, labels, getRepo
+// ---------------------------------------------------------------------------
+
+test('listReviews fetches reviews for the PR, oldest first', async () => {
+  stubFetch((url) => {
+    assert.match(url, /\/repos\/o\/r\/pulls\/7\/reviews\?per_page=100&page=1$/);
+    return json([
+      { state: 'COMMENTED', user: { login: 'alice' } },
+      { state: 'APPROVED', user: { login: 'bob' } },
+    ]);
+  });
+  const gh = new GitHub();
+  assert.deepEqual(await gh.listReviews('o', 'r', 7), [
+    { state: 'COMMENTED', user: { login: 'alice' } },
+    { state: 'APPROVED', user: { login: 'bob' } },
+  ]);
+});
+
+test('checkRuns maps combined status state and counts statuses', async () => {
+  const cases: [string, string][] = [
+    ['success', 'success'],
+    ['pending', 'pending'],
+    ['failure', 'failure'],
+    ['error', 'failure'],
+    ['weird', 'unknown'],
+  ];
+  for (const [apiState, expected] of cases) {
+    stubFetch((url) => {
+      assert.match(url, /\/repos\/o\/r\/commits\/abc123\/status$/);
+      return json({ state: apiState, statuses: [{ id: 1 }, { id: 2 }] });
+    });
+    const gh = new GitHub();
+    assert.deepEqual(await gh.checkRuns('o', 'r', 'abc123'), { state: expected, total: 2 });
+  }
+});
+
+test('checkRuns returns unknown/0 on 404 and 422 instead of throwing', async () => {
+  for (const status of [404, 422]) {
+    stubFetch(() => new Response('Not Found', { status }));
+    const gh = new GitHub();
+    assert.deepEqual(await gh.checkRuns('o', 'r', 'abc123'), { state: 'unknown', total: 0 });
+  }
+});
+
+test('checkRuns rethrows non-404/422 errors', async () => {
+  stubFetch(() => new Response('Server Error', { status: 500 }));
+  const gh = new GitHub();
+  await assert.rejects(() => gh.checkRuns('o', 'r', 'abc123'), /GitHub API 500/);
+});
+
+test('listMilestones fetches open milestones', async () => {
+  stubFetch((url) => {
+    assert.match(url, /\/repos\/o\/r\/milestones\?state=open&per_page=100&page=1$/);
+    return json([
+      { title: 'v1.0', due_on: '2026-12-15T00:00:00Z', open_issues: 2, closed_issues: 8 },
+    ]);
+  });
+  const gh = new GitHub();
+  assert.deepEqual(await gh.listMilestones('o', 'r'), [
+    { title: 'v1.0', due_on: '2026-12-15T00:00:00Z', open_issues: 2, closed_issues: 8 },
+  ]);
+});
+
+test('listLabels walks pages until a short page', async () => {
+  stubFetch((url) => {
+    const page = Number(new URL(url).searchParams.get('page') ?? '1');
+    if (page === 1) return json(pageOf(100, (i) => ({ name: `l${i}`, color: 'ffffff', description: null })));
+    return json([{ name: 'last', color: '000000', description: 'the last one' }]);
+  });
+  const gh = new GitHub();
+  const labels = await gh.listLabels('o', 'r');
+  assert.equal(labels.length, 101);
+  assert.equal(labels[100].name, 'last');
+  assert.equal(calls.length, 2);
+});
+
+test('createLabel POSTs the label and returns it', async () => {
+  stubFetch((url, init) => {
+    assert.equal(url, 'https://api.github.com/repos/o/r/labels');
+    assert.equal(init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(init?.body)), { name: 'bug', color: 'd73a4a', description: 'Something is broken' });
+    return json({ name: 'bug', color: 'd73a4a', description: 'Something is broken' }, 201);
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  assert.deepEqual(
+    await gh.createLabel('o', 'r', { name: 'bug', color: 'd73a4a', description: 'Something is broken' }),
+    { name: 'bug', color: 'd73a4a', description: 'Something is broken' },
+  );
+});
+
+test('updateLabel PATCHes the URL-encoded current name', async () => {
+  stubFetch((url, init) => {
+    assert.equal(url, 'https://api.github.com/repos/o/r/labels/old%20name');
+    assert.equal(init?.method, 'PATCH');
+    assert.deepEqual(JSON.parse(String(init?.body)), { name: 'new name', color: 'aabbcc' });
+    return json({ name: 'new name', color: 'aabbcc', description: null });
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  assert.deepEqual(
+    await gh.updateLabel('o', 'r', 'old name', { name: 'new name', color: 'aabbcc' }),
+    { name: 'new name', color: 'aabbcc', description: null },
+  );
+});
+
+test('getRepo returns repo metadata for dashboard headers', async () => {
+  stubFetch((url) => {
+    assert.equal(url, 'https://api.github.com/repos/o/r');
+    return json({
+      name: 'r',
+      full_name: 'o/r',
+      description: 'A repo',
+      default_branch: 'main',
+      open_issues_count: 7,
+    });
+  });
+  const gh = new GitHub();
+  assert.deepEqual(await gh.getRepo('o', 'r'), {
+    name: 'r',
+    full_name: 'o/r',
+    description: 'A repo',
+    default_branch: 'main',
+    open_issues_count: 7,
+  });
+});

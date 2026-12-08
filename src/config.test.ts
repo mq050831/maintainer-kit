@@ -133,9 +133,71 @@ test('a wrong-typed field in a config file throws naming the field', async () =>
 
 test('DEFAULT_CONFIG is a complete config', () => {
   for (const key of [
-    'riskPaths', 'triageLabels', 'staleDaysIssue', 'staleDaysPR',
+    'riskPaths', 'triageLabels', 'labels', 'staleDaysIssue', 'staleDaysPR',
     'staleExemptLabels', 'generatedFilePatterns', 'testDirs',
   ] as const) {
     assert.ok(DEFAULT_CONFIG[key] !== undefined, `DEFAULT_CONFIG.${key} should be set`);
   }
+});
+
+test('DEFAULT_CONFIG labels cover the labels the tool itself uses', () => {
+  const names = Object.keys(DEFAULT_CONFIG.labels);
+  for (const name of [
+    'bug', 'security', 'enhancement', 'documentation', 'question',
+    'performance', 'triage-needed', 'good-first-issue',
+    'priority:P0', 'priority:P1', 'priority:P2', 'priority:P3',
+  ]) {
+    assert.ok(names.includes(name), `default labels should include ${name}`);
+  }
+  const colors = names.map((n) => DEFAULT_CONFIG.labels[n].color);
+  assert.equal(new Set(colors).size, colors.length, 'default label colors should be distinct');
+  for (const color of colors) {
+    assert.match(color, /^[0-9a-f]{6}$/, 'default colors are lowercase 6-digit hex without #');
+  }
+});
+
+test('mergeConfig shallow-merges labels over defaults like triageLabels', () => {
+  const merged = mergeConfig({
+    labels: {
+      bug: { color: 'FF0000', description: 'Custom bug wording' },
+      'my-label': { color: '123abc' },
+    },
+  });
+  // User keys override/add; untouched defaults survive.
+  assert.deepEqual(merged.labels?.bug, { color: 'ff0000', description: 'Custom bug wording' });
+  assert.deepEqual(merged.labels?.['my-label'], { color: '123abc' });
+  assert.equal(merged.labels?.security.color, '5319e7');
+  assert.equal(merged.labels?.['priority:P0'].color, 'b60205');
+});
+
+test('mergeConfig normalizes label colors to lowercase', () => {
+  const merged = mergeConfig({ labels: { bug: { color: 'D73A4A' } } });
+  assert.equal(merged.labels?.bug.color, 'd73a4a');
+});
+
+test('mergeConfig rejects invalid labels, naming the label', () => {
+  assert.throws(
+    () => mergeConfig({ labels: ['bug'] as unknown as Record<string, { color: string }> }),
+    /labels/,
+  );
+  assert.throws(
+    () => mergeConfig({ labels: { bug: { color: 'red' } } }),
+    /labels\.bug\.color/,
+  );
+  assert.throws(
+    () => mergeConfig({ labels: { bug: { color: '#d73a4a' } } }),
+    /labels\.bug\.color/,
+  );
+  assert.throws(
+    () => mergeConfig({ labels: { bug: { color: 'd73a4' } } }),
+    /labels\.bug\.color/,
+  );
+  assert.throws(
+    () => mergeConfig({ labels: { bug: 'd73a4a' as unknown as { color: string } } }),
+    /labels\.bug/,
+  );
+  assert.throws(
+    () => mergeConfig({ labels: { bug: { color: 'd73a4a', description: 42 as unknown as string } } }),
+    /labels\.bug\.description/,
+  );
 });

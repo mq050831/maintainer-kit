@@ -11,6 +11,8 @@ export interface MaintainerKitConfig {
   riskPaths?: string[];
   /** Issue triage: keyword -> labels to apply. */
   triageLabels?: Record<string, string[]>;
+  /** Label definitions kept in sync with the repo (see labels command). */
+  labels?: Record<string, LabelSpec>;
   /** Days after which an untouched open issue counts as stale. */
   staleDaysIssue?: number;
   /** Days after which an untouched open PR counts as stale. */
@@ -25,6 +27,12 @@ export interface MaintainerKitConfig {
 
 export const CONFIG_FILENAME = '.maintainerkit.json';
 
+/** A label definition: hex color without '#', optional description. */
+export interface LabelSpec {
+  color: string;
+  description?: string;
+}
+
 /** Defaults matching the behaviour hard-coded before config existed. */
 export const DEFAULT_CONFIG: Required<MaintainerKitConfig> = {
   riskPaths: [
@@ -38,6 +46,20 @@ export const DEFAULT_CONFIG: Required<MaintainerKitConfig> = {
     enhancement: ['enhancement'],
     documentation: ['documentation'],
     question: ['question'],
+  },
+  labels: {
+    bug: { color: 'd73a4a', description: "Something isn't working" },
+    security: { color: '5319e7', description: 'Security vulnerability or hardening' },
+    enhancement: { color: 'a2eeef', description: 'New feature or request' },
+    documentation: { color: '0075ca', description: 'Improvements or additions to documentation' },
+    question: { color: 'd876e3', description: 'Further information is requested' },
+    performance: { color: 'fbca04', description: 'Performance problem or optimisation' },
+    'triage-needed': { color: 'f9d0c4', description: 'Needs triage by a maintainer' },
+    'good-first-issue': { color: '7057ff', description: 'Good for newcomers' },
+    'priority:P0': { color: 'b60205', description: 'Highest priority — drop everything' },
+    'priority:P1': { color: 'd93f0b', description: 'High priority' },
+    'priority:P2': { color: '0e8a16', description: 'Normal priority' },
+    'priority:P3': { color: '006b75', description: 'Low priority' },
   },
   staleDaysIssue: 30,
   staleDaysPR: 14,
@@ -115,19 +137,54 @@ function assertTriageLabels(value: unknown): Record<string, string[]> {
   return out;
 }
 
+const HEX_COLOR = /^[0-9a-fA-F]{6}$/;
+
+/**
+ * Validate a `labels` object: label name -> { color, description? }.
+ * Colors are 6 hex digits without '#'; they are normalized to lowercase
+ * (GitHub treats label colors case-insensitively and stores them lowercase).
+ */
+function assertLabels(value: unknown): Record<string, LabelSpec> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid config: "labels" must be an object mapping label names to { color, description? }.');
+  }
+  const out: Record<string, LabelSpec> = {};
+  for (const [name, spec] of Object.entries(value as Record<string, unknown>)) {
+    if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
+      throw new Error(`Invalid config: "labels.${name}" must be an object with a "color" field.`);
+    }
+    const { color, description } = spec as Record<string, unknown>;
+    if (typeof color !== 'string' || !HEX_COLOR.test(color)) {
+      throw new Error(
+        `Invalid config: "labels.${name}.color" must be a 6-digit hex color without '#', e.g. "d73a4a".`,
+      );
+    }
+    if (description !== undefined && typeof description !== 'string') {
+      throw new Error(`Invalid config: "labels.${name}.description" must be a string.`);
+    }
+    out[name] = {
+      color: color.toLowerCase(),
+      ...(description !== undefined ? { description } : {}),
+    };
+  }
+  return out;
+}
+
 /**
  * Merge a partial (user-supplied) config over the defaults.
- * Arrays are replaced wholesale; triageLabels is shallow-merged key by
- * key. Values of the wrong type throw a clear error instead of silently
- * misbehaving downstream (e.g. a string `riskPaths` would otherwise be
- * spread into single characters). `null` counts as absent, like an
- * omitted key. Every array in the result is a fresh copy, so mutating
- * a returned config can never corrupt DEFAULT_CONFIG.
+ * Arrays are replaced wholesale; triageLabels and labels are
+ * shallow-merged key by key. Values of the wrong type throw a clear
+ * error instead of silently misbehaving downstream (e.g. a string
+ * `riskPaths` would otherwise be spread into single characters).
+ * `null` counts as absent, like an omitted key. Every array in the
+ * result is a fresh copy, so mutating a returned config can never
+ * corrupt DEFAULT_CONFIG.
  */
 export function mergeConfig(partial: Partial<MaintainerKitConfig>): MaintainerKitConfig {
   const result: MaintainerKitConfig = {
     riskPaths: [...DEFAULT_CONFIG.riskPaths],
     triageLabels: { ...DEFAULT_CONFIG.triageLabels },
+    labels: { ...DEFAULT_CONFIG.labels },
     staleDaysIssue: DEFAULT_CONFIG.staleDaysIssue,
     staleDaysPR: DEFAULT_CONFIG.staleDaysPR,
     staleExemptLabels: [...DEFAULT_CONFIG.staleExemptLabels],
@@ -151,6 +208,11 @@ export function mergeConfig(partial: Partial<MaintainerKitConfig>): MaintainerKi
   if (partial.triageLabels != null) {
     // Shallow-merge the nested object so user keys add to, not replace, defaults.
     result.triageLabels = { ...DEFAULT_CONFIG.triageLabels, ...assertTriageLabels(partial.triageLabels) };
+  }
+  if (partial.labels != null) {
+    // Same shallow merge as triageLabels: user labels add to / override
+    // defaults key by key, so defining one custom label keeps the rest.
+    result.labels = { ...DEFAULT_CONFIG.labels, ...assertLabels(partial.labels) };
   }
   return result;
 }

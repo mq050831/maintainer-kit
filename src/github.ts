@@ -26,6 +26,10 @@ export interface GhPull {
   changed_files: number;
   merged_at: string | null;
   updated_at: string;
+  /** Present on list endpoints; absent on older fixtures. */
+  created_at?: string;
+  /** Present on list endpoints; absent on older fixtures. */
+  head?: { sha: string };
   state: string;
 }
 
@@ -54,6 +58,45 @@ export interface GhIssue {
 export interface GhCommit {
   commit: { author: { name: string; date: string } | null };
   author: { login: string } | null;
+}
+
+export interface GhReview {
+  state: string;
+  user: { login: string };
+}
+
+/** Combined commit status, as returned by checkRuns(). */
+export interface GhCheckStatus {
+  state: string;
+  total: number;
+}
+
+export interface GhMilestone {
+  title: string;
+  due_on: string | null;
+  open_issues: number;
+  closed_issues: number;
+}
+
+export interface GhLabel {
+  name: string;
+  color: string;
+  description: string | null;
+}
+
+/** Label fields accepted by createLabel / updateLabel. */
+export interface GhLabelInput {
+  name: string;
+  color: string;
+  description?: string | null;
+}
+
+export interface GhRepo {
+  name: string;
+  full_name: string;
+  description: string | null;
+  default_branch: string;
+  open_issues_count: number;
 }
 
 const BASE = 'https://api.github.com';
@@ -427,6 +470,72 @@ export class GitHub {
     const query = since ? `?since=${encodeURIComponent(since)}` : '';
     const all = await this.getAll<GhCommit>(`/repos/${owner}/${repo}/commits${query}`, 3);
     return all.slice(0, 300);
+  }
+
+  /** Reviews on a PR, oldest first. Used by the review queue. */
+  listReviews(owner: string, repo: string, n: number): Promise<GhReview[]> {
+    return this.getAll<GhReview>(`/repos/${owner}/${repo}/pulls/${n}/reviews`);
+  }
+
+  /**
+   * Combined check status for a commit SHA (the /status endpoint, not
+   * the check-runs endpoint, so it covers both commit statuses and
+   * check runs via their rollup state). 'error' maps to 'failure';
+   * any other unexpected state maps to 'unknown'. A 404/422 (no
+   * status exists for the SHA) returns { state: 'unknown', total: 0 }
+   * instead of throwing, so the review queue can rank the PR anyway.
+   */
+  async checkRuns(owner: string, repo: string, sha: string): Promise<GhCheckStatus> {
+    let res: { state: string; statuses: unknown[] };
+    try {
+      res = await this.get<{ state: string; statuses: unknown[] }>(
+        `/repos/${owner}/${repo}/commits/${sha}/status`,
+      );
+    } catch (err) {
+      if (err instanceof Error && /GitHub API (404|422)/.test(err.message)) {
+        return { state: 'unknown', total: 0 };
+      }
+      throw err;
+    }
+    const state = res.state === 'error'
+      ? 'failure'
+      : res.state === 'pending' || res.state === 'success' || res.state === 'failure'
+        ? res.state
+        : 'unknown';
+    return { state, total: Array.isArray(res.statuses) ? res.statuses.length : 0 };
+  }
+
+  /** Open milestones. Used by the milestone progress report. */
+  listMilestones(owner: string, repo: string): Promise<GhMilestone[]> {
+    return this.getAll<GhMilestone>(`/repos/${owner}/${repo}/milestones?state=open`);
+  }
+
+  /** All labels on the repo. */
+  listLabels(owner: string, repo: string): Promise<GhLabel[]> {
+    return this.getAll<GhLabel>(`/repos/${owner}/${repo}/labels`);
+  }
+
+  /** Create a label. */
+  createLabel(owner: string, repo: string, label: GhLabelInput): Promise<GhLabel> {
+    return this.post<GhLabel>(`/repos/${owner}/${repo}/labels`, label);
+  }
+
+  /** Rename / recolor / re-describe a label, looked up by its current name. */
+  updateLabel(
+    owner: string,
+    repo: string,
+    currentName: string,
+    label: GhLabelInput,
+  ): Promise<GhLabel> {
+    return this.patch<GhLabel>(
+      `/repos/${owner}/${repo}/labels/${encodeURIComponent(currentName)}`,
+      label,
+    );
+  }
+
+  /** Repo metadata for dashboard headers. */
+  getRepo(owner: string, repo: string): Promise<GhRepo> {
+    return this.get<GhRepo>(`/repos/${owner}/${repo}`);
   }
 }
 
