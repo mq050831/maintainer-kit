@@ -8,11 +8,16 @@
 //   contributors  <owner/repo> [--since date]  contributor activity summary
 //   health        <owner/repo>               repo health scorecard (0-100)
 //   first-issue   <owner/repo> [--limit n]   most approachable issues for newcomers
+//   doctor                             verify setup: token, config, Node/npm, cache
+//   config init [--force]              scaffold a commented .maintainerkit.json
+//   weekly        <owner/repo>               combined health + stale + contributors digest
+//   release       <owner/repo> [--since tag] [--version vX.Y.Z] [--dry-run] [--apply]  create a GitHub release from generated notes
 // Flags: --token <gh token> (or GITHUB_TOKEN/GH_TOKEN env), --json
 // Read-only by default; these write, and only when asked:
 //   triage --apply (set labels), pr-review --comment (post the review),
 //   triage --close-duplicates --apply (close high-confidence duplicates),
-//   release-notes --write <file> (prepend a CHANGELOG section).
+//   release-notes --write <file> (prepend a CHANGELOG section),
+//   release --apply (create a GitHub release), config init (write a file).
 // Repo config: an optional `.maintainerkit.json` (searched upward from the
 // working directory) customizes risk paths, triage labels, staleness, and
 // generated-file patterns; see docs/configuration.md.
@@ -20,11 +25,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GitHub, parseRepoSlug, resolveToken } from './github.js';
+import { GitHub, mapWithConcurrency, parseRepoSlug, resolveToken } from './github.js';
 import { loadConfig } from './config.js';
 import { reviewToMarkdown, summarizePull } from './pr-review.js';
 import { findDuplicates, triageIssue, triageToMarkdown } from './triage.js';
-import { groupPulls, notesToChangelog, notesToMarkdown } from './release-notes.js';
+import { groupPulls, notesToChangelog, notesToMarkdown, previousContributorsFromCommits } from './release-notes.js';
 import { auditDirectory, auditToMarkdown } from './audit.js';
 import { findStale, staleToMarkdown } from './stale.js';
 import { contributorsToMarkdown, summarizeContributors } from './contributors.js';
@@ -33,6 +38,10 @@ import { firstIssuesToMarkdown, rankFirstIssues } from './first-issue.js';
 import { prependChangelog } from './changelog-write.js';
 import { postReviewComment } from './pr-comment.js';
 import { closeDuplicate } from './duplicate-close.js';
+import { doctorToMarkdown, runDoctorChecks } from './doctor.js';
+import { initConfigFile } from './config-init.js';
+import { weeklyToMarkdown, type WeeklyDigest } from './weekly.js';
+import { buildReleasePlan, createRelease, releasePreviewToMarkdown } from './release.js';
 
 const USAGE = `maintainer-kit — maintainer automation for open-source projects
 
@@ -46,16 +55,21 @@ Usage:
   maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]
   maintainer-kit health <owner/repo> [--json]
   maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]
+  maintainer-kit doctor [--json]
+  maintainer-kit config init [--force] [--json]
+  maintainer-kit weekly <owner/repo> [--json]
+  maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]
 
 Options:
   --token <token>   GitHub token (or GITHUB_TOKEN / GH_TOKEN env). Needed for any write.
   --json            Print machine-readable JSON instead of Markdown.
-  --apply           triage: actually set the labels (default is a dry run).
-  --dry-run         triage: show exactly what would change, without applying. Wins over --apply.
+  --apply           triage: actually set the labels; release: create the release (default is a dry run).
+  --dry-run         triage/release: show exactly what would change, without applying. Wins over --apply.
   --close-duplicates  triage: with --apply, close issues that duplicate an older one (score >= 0.8).
   --comment         pr-review: post the review as a PR comment (needs a token).
   --changelog       release-notes: print Keep-a-Changelog output instead of notes.
   --write <file>    release-notes: prepend the changelog section to <file> (needs --version).
+  --force           config init: overwrite an existing .maintainerkit.json.
 
 Environment:
   GITHUB_TOKEN / GH_TOKEN   GitHub token. Prefer this over --token: a flag value can show up in shell history and process listings.
@@ -78,6 +92,7 @@ interface Flags {
   daysIssue?: number;
   daysPR?: number;
   limit?: number;
+  force: boolean;
 }
 
 /** Read the value after a value flag. Rejects a missing value and refuses
@@ -111,13 +126,14 @@ function flagPositiveInt(args: string[], i: number, flag: string): number {
 }
 
 function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
-  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, comment: false, closeDuplicates: false, dir: '.' };
+  const flags: Flags = { json: false, apply: false, dryRun: false, changelog: false, comment: false, closeDuplicates: false, dir: '.', force: false };
   const rest: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
     if (a === '--json') flags.json = true;
     else if (a === '--apply') flags.apply = true;
     else if (a === '--dry-run') flags.dryRun = true;
+    else if (a === '--force') flags.force = true;
     else if (a === '--changelog') flags.changelog = true;
     else if (a === '--comment') flags.comment = true;
     else if (a === '--close-duplicates') flags.closeDuplicates = true;
@@ -158,7 +174,7 @@ function hintFor(message: string): string | undefined {
   if (/GitHub API 422/.test(message)) {
     return 'GitHub rejected the request as invalid — check the arguments (repo slug, PR number, date format).';
   }
-  if (/requires a GitHub token/.test(message)) {
+  if (/requires a GitHub token|needs a GitHub token/.test(message)) {
     return 'Pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). The token needs write access to the repo for comments, labels, and closing issues.';
   }
   if (/Not a repo slug/.test(message)) {
@@ -199,9 +215,11 @@ async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
   const files = await gh.pullFiles(owner, repo, n);
   const author = pr.user?.login ?? 'ghost';
   const reviewers = new Set<string>();
-  for (const f of files.slice(0, 5)) {
-    for (const r of await gh.recentCommitters(owner, repo, f.filename, author)) reviewers.add(r);
-  }
+  // Reviewer lookups are independent per file — run up to 5 at once.
+  const perFile = await mapWithConcurrency(files.slice(0, 5), 5, (f) =>
+    gh.recentCommitters(owner, repo, f.filename, author),
+  );
+  for (const list of perFile) for (const r of list) reviewers.add(r);
   const review = summarizePull(pr, files, [...reviewers].slice(0, 5), config);
   const markdown = reviewToMarkdown(review);
   if (flags.comment) {
@@ -283,17 +301,40 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
 
 /** Resolve a tag to its commit date (ISO), or null when the tag is unknown. */
 async function tagDate(gh: GitHub, owner: string, repo: string, tag: string): Promise<string | null> {
-  try {
-    const ref = await gh.get<{ object: { sha: string } }>(
-      `/repos/${owner}/${repo}/git/ref/tags/${encodeURIComponent(tag)}`,
-    );
-    const commit = await gh.get<{ commit: { committer: { date: string } } }>(
-      `/repos/${owner}/${repo}/git/commits/${ref.object.sha}`,
-    );
-    return commit.commit.committer.date;
-  } catch {
-    return null;
+  return gh.tagCommitDate(owner, repo, tag);
+}
+
+/**
+ * Logins who contributed before `sinceDate`, from two sources: merged PRs
+ * and commit history. The commit source matters on big repos where the
+ * merged-PR list is capped at 500 — a contributor whose only PR is past
+ * the cap still shows up via an old commit and is not a first-timer.
+ */
+async function previousContributors(
+  gh: GitHub,
+  owner: string,
+  repo: string,
+  sinceDate: string,
+): Promise<Set<string>> {
+  const sinceMs = Date.parse(sinceDate);
+  const [all, commits] = await Promise.all([
+    gh.mergedPulls(owner, repo),
+    gh.listCommits(owner, repo),
+  ]);
+  const previous = new Set<string>(
+    all
+      .filter((pr) => pr.merged_at && Date.parse(pr.merged_at) <= sinceMs)
+      .map((pr) => pr.user?.login ?? 'ghost'),
+  );
+  for (const login of previousContributorsFromCommits(commits, sinceDate)) {
+    previous.add(login);
   }
+  return previous;
+}
+
+/** Warn on stderr that --since could not be resolved (stdout stays clean JSON). */
+function warnUnknownTag(owner: string, repo: string, since: string): void {
+  console.error(`warning: could not resolve tag "${since}" in ${owner}/${repo} — showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.`);
 }
 
 async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
@@ -304,24 +345,24 @@ async function cmdReleaseNotes(rest: string[], flags: Flags): Promise<void> {
     throw new Error('release-notes --write needs --version <vX.Y.Z>: the version names the CHANGELOG section to add, e.g. --version v0.2.0 --write CHANGELOG.md.');
   }
   const gh = new GitHub(tokenFor(flags));
-  const pulls = await gh.mergedPulls(owner, repo, flags.since);
+  // Tag date and the merged-PR list only need the tag, not each other —
+  // fetch them concurrently.
+  const [pulls, sinceDate] = flags.since
+    ? await Promise.all([
+      gh.mergedPulls(owner, repo, flags.since),
+      tagDate(gh, owner, repo, flags.since),
+    ])
+    : [await gh.mergedPulls(owner, repo), null];
   const version = flags.version ?? (flags.since ? `Since ${flags.since}` : 'Unreleased');
   let previous: Set<string> | undefined;
   if (flags.since) {
-    const sinceDate = await tagDate(gh, owner, repo, flags.since);
     if (sinceDate) {
-      const sinceMs = Date.parse(sinceDate);
-      const all = await gh.mergedPulls(owner, repo);
-      previous = new Set(
-        all
-          .filter((pr) => pr.merged_at && Date.parse(pr.merged_at) <= sinceMs)
-          .map((pr) => pr.user?.login ?? 'ghost'),
-      );
+      previous = await previousContributors(gh, owner, repo, sinceDate);
     } else {
       // mergedPulls silently falls back to all merged PRs for an unknown
       // tag; say so on stderr (stdout stays clean JSON when --json is on)
       // instead of silently covering the wrong range.
-      console.error(`warning: could not resolve tag "${flags.since}" in ${owner}/${repo} — showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.`);
+      warnUnknownTag(owner, repo, flags.since);
     }
   }
   const notes = groupPulls(version, pulls, previous, { since: flags.since, repoSlug: `${owner}/${repo}` });
@@ -433,6 +474,115 @@ async function cmdFirstIssue(rest: string[], flags: Flags): Promise<void> {
   out(flags, text, { repo: `${owner}/${repo}`, limit, issues: top });
 }
 
+async function cmdDoctor(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length > 0) throw new Error(`doctor takes no positional arguments — got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit doctor [--json]`);
+  const report = await runDoctorChecks({ token: tokenFor(flags) });
+  out(flags, doctorToMarkdown(report), report);
+}
+
+async function cmdConfig(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('config needs a subcommand — usage: maintainer-kit config init [--force] [--json]');
+  if (rest[0] !== 'init') throw new Error(`Unknown config subcommand: ${rest[0]} — usage: maintainer-kit config init [--force] [--json]`);
+  if (rest.length > 1) throw new Error(`config init takes no positional arguments — got ${rest.length - 1} (${rest.slice(1).join(' ')}). Usage: maintainer-kit config init [--force] [--json]`);
+  const { path } = initConfigFile(process.cwd(), flags.force);
+  out(flags, `Created ${path}`, { path, created: true });
+}
+
+async function cmdWeekly(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('weekly needs <owner/repo> — usage: maintainer-kit weekly <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`weekly takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit weekly <owner/repo> [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const config = loadConfig();
+  const daysIssue = config.staleDaysIssue ?? 30;
+  const daysPR = config.staleDaysPR ?? 14;
+  const gh = new GitHub(tokenFor(flags));
+  // Same fetches as the health, stale, and contributors commands.
+  const [inputs, issues, pulls, commits] = await Promise.all([
+    fetchHealthInputs(gh, owner, repo),
+    gh.openIssues(owner, repo),
+    gh.openPulls(owner, repo),
+    gh.listCommits(owner, repo),
+  ]);
+  const health = scoreHealth(inputs);
+  const staleReport = {
+    issues: findStale(issues, daysIssue, new Date(), config.staleExemptLabels ?? []),
+    prs: findStale(pulls, daysPR, new Date(), config.staleExemptLabels ?? []),
+    daysIssue,
+    daysPR,
+  };
+  const contributors = summarizeContributors(commits);
+  const windowLabel = 'all time (latest 300 commits)';
+  const digest: WeeklyDigest = {
+    repo: `${owner}/${repo}`,
+    health,
+    stale: staleReport,
+    contributors,
+    contributorsWindow: windowLabel,
+  };
+  out(flags, weeklyToMarkdown(digest), digest);
+}
+
+async function cmdRelease(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('release needs <owner/repo> — usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]');
+  if (rest.length > 1) throw new Error(`release takes exactly <owner/repo> — got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--dry-run] [--apply] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  if (!flags.version) {
+    throw new Error('release needs --version <vX.Y.Z>: the version names the tag and the release title, e.g. release owner/repo --since v0.1.0 --version v0.2.0.');
+  }
+  // --dry-run wins over --apply: a dry run never creates a release.
+  const willWrite = resolveWriteMode(flags.apply, flags.dryRun);
+  // Fail fast: creating a release needs a token, before any notes work happens.
+  if (willWrite && !tokenFor(flags)) {
+    throw new Error('--apply needs a GitHub token: pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). Creating a release is a write.');
+  }
+  const gh = new GitHub(tokenFor(flags));
+  const [pulls, sinceDate] = flags.since
+    ? await Promise.all([
+      gh.mergedPulls(owner, repo, flags.since),
+      tagDate(gh, owner, repo, flags.since),
+    ])
+    : [await gh.mergedPulls(owner, repo), null];
+  // First-time contributors, same as release-notes: authors who merged
+  // nothing before the --since tag.
+  let previous: Set<string> | undefined;
+  if (flags.since) {
+    if (sinceDate) {
+      previous = await previousContributors(gh, owner, repo, sinceDate);
+    } else {
+      // mergedPulls silently falls back to all merged PRs for an unknown
+      // tag; say so on stderr (stdout stays clean JSON when --json is on)
+      // instead of silently covering the wrong range.
+      warnUnknownTag(owner, repo, flags.since);
+    }
+  }
+  const notes = groupPulls(flags.version, pulls, previous, { since: flags.since, repoSlug: `${owner}/${repo}` });
+  const plan = buildReleasePlan(flags.version, notes);
+  if (!willWrite) {
+    out(flags, releasePreviewToMarkdown(plan, `${owner}/${repo}`), {
+      repo: `${owner}/${repo}`,
+      tag: plan.tag,
+      name: plan.name,
+      body: plan.body,
+      applied: false,
+    });
+    return;
+  }
+  const created = await createRelease(gh, owner, repo, plan, tokenFor(flags));
+  out(
+    flags,
+    releasePreviewToMarkdown(plan, `${owner}/${repo}`, created.html_url),
+    {
+      repo: `${owner}/${repo}`,
+      tag: created.tag_name,
+      name: created.name,
+      body: plan.body,
+      applied: true,
+      url: created.html_url,
+      id: created.id,
+    },
+  );
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const [cmd, ...args] = argv;
@@ -450,6 +600,10 @@ async function main(): Promise<void> {
   else if (cmd === 'contributors') await cmdContributors(rest, flags);
   else if (cmd === 'health') await cmdHealth(rest, flags);
   else if (cmd === 'first-issue') await cmdFirstIssue(rest, flags);
+  else if (cmd === 'doctor') await cmdDoctor(rest, flags);
+  else if (cmd === 'config') await cmdConfig(rest, flags);
+  else if (cmd === 'weekly') await cmdWeekly(rest, flags);
+  else if (cmd === 'release') await cmdRelease(rest, flags);
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);
 }
 
