@@ -11,6 +11,10 @@ good-first-issue ranking.
   file: risk paths, triage labels, stale thresholds, generated files.
 - [Design](design.md) — brand palette, logo and icon usage; the rule
   that the dashboard and README share the same palette.
+- [Examples](examples.md) — complete walkthroughs with genuine output.
+- [Troubleshooting](troubleshooting.md) — real error messages and fixes.
+- [Roadmap](roadmap.md) — what shipped and what's planned.
+- [Changelog](../CHANGELOG.md) — what each version changed.
 
 ## Quick start
 

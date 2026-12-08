@@ -1,0 +1,140 @@
+# Changelog
+
+All notable changes to maintainer-kit are documented here. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): each
+release lists Added / Changed / Fixed, dated by the day the work landed
+on `main`. (No git tags have been published yet — versions are dated by
+commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
+tagging step.)
+
+## [v0.2.0] - 2026-12-08
+
+The release that turned a four-command tool into a full maintainer
+workbench: 20 commands, an offline demo mode, a static HTML dashboard,
+contributor recognition, and a visual identity. Test suite grew from
+78 to 452 tests passing offline.
+
+### Added
+
+- Static HTML dashboard (`dashboard`): health gauge, contributor bar
+  chart, stale items, recent merged PRs, activity timeline, top
+  reviewers, label distribution, achievements preview, quick actions,
+  optional local dependency audit (`--audit`). Self-contained (inline
+  CSS/JS, no external requests), interactive (light/dark theme toggle,
+  view tabs, stale filters, contributor sorting, per-card collapse,
+  Export JSON, Print, Copy summary), PNG icons only — no SVG.
+- Offline demo mode (`demo`): every read-only command runs on built-in
+  fixture data with no network and no token. `demo` with no subcommand
+  lists the 13 demoable commands.
+- Review queue (`review-queue`): open PRs ranked by review urgency
+  (age, wait time, diff size, review state, check status); ranks the
+  `--limit` oldest-waiting PRs (default 30).
+- Milestone progress (`milestone`): percent complete, open/closed
+  counts, due status (`overdue` / `due-soon` / `on-track` /
+  `no-due-date`); `--milestone <title>` filters to one milestone.
+- Label sync (`labels [sync]`): syncs the `labels` section of
+  `.maintainerkit.json` to the repo (create missing, update mismatched);
+  dry run by default, `--apply` writes.
+- Contributor recognition: achievements (`achievements` — First PR,
+  Ten PRs, Reviewer, Bug Hunter, Docs Hero, Streak Keeper, Night Owl,
+  Weekend Warrior, Comeback Kid), leaderboard (`leaderboard` — points =
+  commits × 1 + merged PRs × 5 + reviews × 2; tiers Core / Regular /
+  Rising / Newcomer; `--season <days>`), `motivate` (random
+  encouragement line, `--seed <n>` for a reproducible one).
+- `--version` now prints the version plus a rotating daily maintainer
+  tip.
+- Setup check (`doctor`): token (rate-limit call, remaining/limit/
+  reset), config file, Node ≥ 22.18 and npm, cache directory writable;
+  pass/warn/fail per item with a fix hint. `--json` supported.
+- Config scaffolding (`config init`): writes a commented
+  `.maintainerkit.json`; refuses to overwrite without `--force`.
+- Weekly digest (`weekly`): health scorecard + stale report +
+  contributor summary in one Markdown document (or one JSON object).
+- GitHub releases (`release`): creates a release from generated notes;
+  dry run by default, `--apply` creates it (needs a token).
+- Stale tracking (`stale`): open issues/PRs quiet past the configured
+  thresholds (defaults 30 / 14 days), exempt labels skipped.
+- Contributor ranking (`contributors`): commit counts and activity
+  date ranges, `--since <date>` window.
+- Repo health scorecard (`health`): 0–100 across documentation,
+  automation, responsiveness, community, with raw signals printed.
+- Good-first-issue ranking (`first-issue`): approachability scoring
+  with a per-issue explanation.
+- `release-notes --changelog` (Keep-a-Changelog section output) and
+  `release-notes --write <file>` (prepend to CHANGELOG.md, never
+  duplicates a version).
+- `pr-review --comment` (post the review as a PR comment) and
+  `triage --close-duplicates` (close issues duplicating an older one,
+  similarity ≥ 0.8, with a linking comment).
+- `.maintainerkit.json` config file: risk paths, triage label rules,
+  stale thresholds and exempt labels, generated-file patterns.
+- PNG brand assets: hand-drawn squirrel logo, hero banner, 12 feature
+  icons, light/dark dashboard screenshots.
+- `docs/roadmap.md`, `docs/examples.md`, `docs/troubleshooting.md`,
+  and this CHANGELOG.
+
+### Changed
+
+- `pr-review` now detects breaking changes (export additions,
+  `breaking-change` label, conventional-commit `!`, `BREAKING CHANGE`
+  notes), gives a verdict, and flags test gaps per file.
+- `triage` keywords match at a word boundary (`bug` no longer matches
+  `debug`); custom label rules replace `triage-needed` instead of
+  adding to it; `--dry-run` wins over `--apply`.
+- `audit` gained CVE-level detail (advisory title, URL, affected range,
+  fix availability), fix suggestions with major-bump warnings, an
+  info-severity bucket, and a license summary from `node_modules`.
+- `release-notes` first-timer detection now also consults commit
+  history, so it works on repos with more than 500 closed PRs.
+- `release-notes --since` dereferences annotated tags (tag objects),
+  so `--since <annotated-tag>` covers the right range.
+- Risk-path matching is now whole-path-segment based (`auth` no longer
+  matches `author.ts`).
+- API client: 30 s per-request timeout (override with
+  `MAINTAINER_KIT_TIMEOUT_MS`), parallel fetches (max 5 in flight),
+  opt-in response cache (`MAINTAINER_KIT_CACHE_DIR`, 1 h TTL, keyed
+  per token).
+- `health` falls back to the capped list fetch when the search API
+  refuses a repo (422) and says so in the report instead of
+  pretending the counts are exact.
+- README restructured: hero with logo and banner, feature showcase,
+  dashboard preview with screenshots, comparison table, FAQ, command
+  table (all 20 commands), "What's new" section.
+
+### Fixed
+
+- `review-queue` no longer produces NaN scores for PRs without
+  review data.
+- A runaway fetch in `review-queue` (up to ~2,000 calls on repos with
+  many open PRs) is capped by the `--limit` oldest-waiting window.
+- `--dry-run` is now honored by every command that accepts it
+  (previously `triage --apply --dry-run` could still write).
+- `audit` warns instead of reporting zero when the npm registry is
+  unreachable.
+- Merged PRs no longer show `+undefined/-undefined` in the dashboard.
+- A token-shaped string pasted as a repo slug is redacted from error
+  output instead of being echoed back.
+- Large-repo pagination: issue/PR list fetches cap at 10 pages /
+  1,000 items (GitHub returns 422 past page 10 on large datasets).
+
+## [v0.1.0] - 2026-12-07
+
+Initial release: the four core commands, dependency-free, read-only
+by default.
+
+### Added
+
+- `pr-review <owner/repo> <n>`: PR diff summary — files changed, risk
+  areas (security-sensitive paths, migrations, lockfiles, CI changes,
+  diff size), test gaps, suggested reviewers from recent committers.
+- `triage <owner/repo>`: keyword-based issue labelling and priority
+  (security → P0, crash/data loss → P0, bug → P1, performance → P1,
+  feature → P2, docs/question → P3), near-duplicate flagging,
+  `--dry-run` by default, `--apply` writes labels back.
+- `release-notes <owner/repo>`: merged PRs grouped into Features /
+  Bug fixes / Documentation / Other, with breaking changes,
+  contributors with first-time callouts, and a compare link.
+- `audit [--dir <path>]`: `npm audit` + `npm outdated` summary with
+  vulnerability counts by severity and a license scan of
+  `node_modules`.
+- 78 offline tests (`node:test`, no network).
