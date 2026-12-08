@@ -122,7 +122,7 @@ optional `.maintainerkit.json` config file.
 - Static HTML dashboard (`dashboard`), PR review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
 - Contributor fun: achievements (`achievements`), leaderboard (`leaderboard`), `motivate`, and a daily tip in `--version`
 - Offline demo mode (`demo`) — try every read-only command with no network and no token
-- 428 tests, all passing offline
+- 438 tests, all passing offline
 
 ## Usage
 
@@ -304,7 +304,7 @@ Monday. If a command breaks, this repo feels it first.
 ## Tests
 
 ```sh
-npm test   # 428 tests, node:test, no network
+npm test   # 438 tests, node:test, no network
 ```
 
 ## Roadmap
