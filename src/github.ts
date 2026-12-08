@@ -6,6 +6,10 @@
 // responses are cached there as JSON files (one per path hash, TTL 1 hour
 // by default, MAINTAINER_KIT_CACHE_TTL_MS overrides). Errors are never
 // cached. Cache is off by default, so tests and normal runs are unaffected.
+//
+// Request timeout: every request aborts after MAINTAINER_KIT_TIMEOUT_MS
+// (default 30_000 ms) with a clear error naming the path; pass
+// { timeoutMs } to the constructor to override it per instance.
 
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -55,6 +59,68 @@ export interface GhCommit {
 const BASE = 'https://api.github.com';
 const PAGE_SIZE = 100;
 const DEFAULT_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** Options for the GitHub client. */
+export interface GitHubOptions {
+  /** Per-request timeout in milliseconds. Overrides
+   *  MAINTAINER_KIT_TIMEOUT_MS; defaults to 30_000. */
+  timeoutMs?: number;
+  /** API base URL. Defaults to https://api.github.com; override for
+   *  tests (a local server) or a GitHub Enterprise instance. */
+  baseUrl?: string;
+}
+
+/** Default cap on concurrent tasks for mapWithConcurrency. */
+export const DEFAULT_CONCURRENCY = 5;
+
+/** Timeout precedence: explicit constructor option, then
+ *  MAINTAINER_KIT_TIMEOUT_MS, then the 30s default. Non-finite or
+ *  non-positive values fall through to the next source. */
+function resolveTimeoutMs(explicit?: number): number {
+  if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) return explicit;
+  const raw = process.env.MAINTAINER_KIT_TIMEOUT_MS;
+  if (raw !== undefined) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return DEFAULT_TIMEOUT_MS;
+}
+
+/**
+ * Run `fn` over `items` with at most `limit` tasks in flight at once
+ * (default 5), returning results in input order. The first rejection
+ * stops new work from starting and rejects the whole call; work already
+ * in flight is left to finish. A non-positive or non-finite limit is
+ * treated as 1.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number = DEFAULT_CONCURRENCY,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  const parsed = Number.isFinite(limit) ? Math.floor(limit) : DEFAULT_CONCURRENCY;
+  const effective = Math.max(1, parsed);
+  let next = 0;
+  let failed = false;
+  async function worker(): Promise<void> {
+    while (!failed && next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await fn(items[index], index);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(effective, items.length) }, () => worker()),
+  );
+  return results;
+}
 
 /** Token precedence: explicit flag, then GITHUB_TOKEN, then GH_TOKEN.
  *  An empty flag/env value falls through to the next source. */
@@ -122,7 +188,33 @@ function rateLimitError(res: Response, path: string): Error {
 }
 
 export class GitHub {
-  constructor(private token?: string) {}
+  /** Resolved per-request timeout in milliseconds. */
+  readonly timeoutMs: number;
+  private readonly baseUrl: string;
+
+  constructor(private token?: string, options: GitHubOptions = {}) {
+    this.timeoutMs = resolveTimeoutMs(options.timeoutMs);
+    this.baseUrl = options.baseUrl ?? BASE;
+  }
+
+  /**
+   * fetch with the instance timeout. A timed-out request rejects with a
+   * clear error naming the path and the env var that controls the
+   * timeout; any other fetch failure (DNS, refused connection, ...)
+   * passes through unchanged.
+   */
+  private async fetchWithTimeout(url: string, init: RequestInit, path: string): Promise<Response> {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(this.timeoutMs) });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        throw new Error(
+          `GitHub API request timed out after ${this.timeoutMs}ms for ${path} (set MAINTAINER_KIT_TIMEOUT_MS to change it)`,
+        );
+      }
+      throw err;
+    }
+  }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     const headers: Record<string, string> = {
@@ -176,7 +268,7 @@ export class GitHub {
       const cached = await readCache<T>(cacheDir, this.cacheKey(path));
       if (cached !== undefined) return cached;
     }
-    const res = await fetch(`${BASE}${path}`, { headers: this.headers() });
+    const res = await this.fetchWithTimeout(`${this.baseUrl}${path}`, { headers: this.headers() }, path);
     if (!res.ok) await this.throwForError(res, path);
     const data = (await res.json()) as T;
     if (cacheDir) await writeCache(cacheDir, this.cacheKey(path), data);
@@ -184,11 +276,29 @@ export class GitHub {
   }
 
   async patch<T>(path: string, body: unknown): Promise<T> {
-    const res = await fetch(`${BASE}${path}`, {
-      method: 'PATCH',
-      headers: this.headers({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
+    const res = await this.fetchWithTimeout(
+      `${this.baseUrl}${path}`,
+      {
+        method: 'PATCH',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+      path,
+    );
+    if (!res.ok) await this.throwForError(res, path);
+    return (await res.json()) as T;
+  }
+
+  async post<T>(path: string, body: unknown): Promise<T> {
+    const res = await this.fetchWithTimeout(
+      `${this.baseUrl}${path}`,
+      {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+      path,
+    );
     if (!res.ok) await this.throwForError(res, path);
     return (await res.json()) as T;
   }
@@ -239,21 +349,43 @@ export class GitHub {
     return this.getAll<GhPull>(`/repos/${owner}/${repo}/pulls?state=open&sort=updated&direction=asc`, 10);
   }
 
+  /**
+   * Resolve a tag to its commit date (ISO), or null when the tag is
+   * unknown. Annotated tags point at a tag object, not a commit, so the
+   * tag object is dereferenced first via /git/tags/{sha}.
+   */
+  async tagCommitDate(owner: string, repo: string, tag: string): Promise<string | null> {
+    try {
+      const ref = await this.get<{ object: { sha: string; type: string } }>(
+        `/repos/${owner}/${repo}/git/ref/tags/${encodeURIComponent(tag)}`,
+      );
+      let sha = ref.object.sha;
+      if (ref.object.type === 'tag') {
+        const tagObj = await this.get<{ object: { sha: string } }>(
+          `/repos/${owner}/${repo}/git/tags/${sha}`,
+        );
+        sha = tagObj.object.sha;
+      }
+      // NOTE: the git-database /git/commits endpoint returns the committer
+      // at the TOP level (commit.committer is the /repos/.../commits
+      // shape); reading a nested `commit` here is always undefined.
+      const commit = await this.get<{ committer: { date: string } }>(
+        `/repos/${owner}/${repo}/git/commits/${sha}`,
+      );
+      return commit.committer.date;
+    } catch {
+      return null; // unknown tag: callers fall back to all merged PRs
+    }
+  }
+
   /** Merged PRs, newest first. If sinceTag is given, only PRs merged after the tag's date. */
   async mergedPulls(owner: string, repo: string, sinceTag?: string): Promise<GhPull[]> {
     let sinceMs: number | null = null;
     if (sinceTag) {
-      try {
-        const ref = await this.get<{ object: { sha: string } }>(
-          `/repos/${owner}/${repo}/git/ref/tags/${encodeURIComponent(sinceTag)}`,
-        );
-        const commit = await this.get<{ commit: { committer: { date: string } } }>(
-          `/repos/${owner}/${repo}/git/commits/${ref.object.sha}`,
-        );
-        const ms = new Date(commit.commit.committer.date).getTime();
+      const date = await this.tagCommitDate(owner, repo, sinceTag);
+      if (date) {
+        const ms = new Date(date).getTime();
         sinceMs = Number.isNaN(ms) ? null : ms;
-      } catch {
-        sinceMs = null; // unknown tag: fall back to all merged PRs
       }
     }
     // Cap at 500 closed PRs (5 pages).

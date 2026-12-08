@@ -4,10 +4,11 @@
 // is stubbed by replacing global fetch; no test here touches the network.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { GitHub, parseRepoSlug, resolveToken } from './github.js';
+import { DEFAULT_CONCURRENCY, GitHub, mapWithConcurrency, parseRepoSlug, resolveToken } from './github.js';
 
 const FAKE_TOKEN = 'tok_test_12345';
 
@@ -369,7 +370,7 @@ test('mergedPulls with a known tag keeps only PRs merged after it', async () => 
   stubFetch((url) => {
     if (url.includes('/git/ref/tags/v1.0')) return json({ object: { sha: 'abc123' } });
     if (url.includes('/git/commits/abc123')) {
-      return json({ commit: { committer: { date: '2026-11-01T00:00:00Z' } } });
+      return json({ committer: { date: '2026-11-01T00:00:00Z' } });
     }
     return json([
       { number: 1, merged_at: '2026-10-15T00:00:00Z' },
@@ -561,7 +562,7 @@ test('mergedPulls compares merged_at as instants, not strings', async () => {
   stubFetch((url) => {
     if (url.includes('/git/ref/tags/v1.0')) return json({ object: { sha: 'abc123' } });
     if (url.includes('/git/commits/abc123')) {
-      return json({ commit: { committer: { date: '2026-11-01T00:00:00Z' } } });
+      return json({ committer: { date: '2026-11-01T00:00:00Z' } });
     }
     return json([
       // Same instant as the tag, different precision: string compare
@@ -576,4 +577,307 @@ test('mergedPulls compares merged_at as instants, not strings', async () => {
   const gh = new GitHub();
   const pulls = await gh.mergedPulls('o', 'r', 'v1.0');
   assert.deepEqual(pulls.map((p) => p.number), [2, 3]);
+});
+
+// ---------------------------------------------------------------------------
+// Request timeout (local HTTP server on 127.0.0.1; no external network)
+// ---------------------------------------------------------------------------
+
+/** A server that answers every request with `data` after `delayMs`. */
+function startDelayedServer(delayMs: number, data: unknown = { ok: true }): Promise<{
+  baseUrl: string;
+  close: () => Promise<void>;
+}> {
+  const server = createServer((_req: IncomingMessage, res: ServerResponse) => {
+    // A timed-out client may have gone away before the delay elapses.
+    res.on('error', () => { /* ignore: client disconnect after abort */ });
+    setTimeout(() => {
+      if (res.writableEnded) return;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(data));
+    }, delayMs);
+  });
+  return new Promise((resolvePromise) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      resolvePromise({
+        baseUrl: `http://127.0.0.1:${port}`,
+        close: () => new Promise<void>((done) => {
+          server.closeAllConnections();
+          server.close(() => done());
+        }),
+      });
+    });
+  });
+}
+
+test('timeoutMs resolves: option beats env, env beats default, bad values fall through', () => {
+  const saved = process.env.MAINTAINER_KIT_TIMEOUT_MS;
+  try {
+    delete process.env.MAINTAINER_KIT_TIMEOUT_MS;
+    assert.equal(new GitHub().timeoutMs, 30_000, 'default is 30s');
+
+    process.env.MAINTAINER_KIT_TIMEOUT_MS = '5000';
+    assert.equal(new GitHub().timeoutMs, 5000, 'env var is honoured');
+    assert.equal(
+      new GitHub(undefined, { timeoutMs: 1234 }).timeoutMs,
+      1234,
+      'constructor option wins over env',
+    );
+    assert.equal(
+      new GitHub(undefined, { timeoutMs: 0 }).timeoutMs,
+      5000,
+      'non-positive option falls through to env',
+    );
+    assert.equal(
+      new GitHub(undefined, { timeoutMs: Number.NaN }).timeoutMs,
+      5000,
+      'non-finite option falls through to env',
+    );
+
+    for (const bad of ['abc', '0', '-5', '', 'NaN', 'Infinity']) {
+      process.env.MAINTAINER_KIT_TIMEOUT_MS = bad;
+      assert.equal(new GitHub().timeoutMs, 30_000, `env ${JSON.stringify(bad)} falls back to default`);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.MAINTAINER_KIT_TIMEOUT_MS;
+    else process.env.MAINTAINER_KIT_TIMEOUT_MS = saved;
+  }
+});
+
+test('GET times out with a clear error naming the path and the env var', async () => {
+  const { baseUrl, close } = await startDelayedServer(300);
+  try {
+    const gh = new GitHub(undefined, { baseUrl, timeoutMs: 50 });
+    await assert.rejects(
+      () => gh.get('/slow'),
+      (err: unknown) => {
+        assert.match(
+          (err as Error).message,
+          /GitHub API request timed out after 50ms for \/slow \(set MAINTAINER_KIT_TIMEOUT_MS to change it\)/,
+        );
+        return true;
+      },
+    );
+  } finally {
+    await close();
+  }
+});
+
+test('PATCH and POST time out the same way', async () => {
+  const { baseUrl, close } = await startDelayedServer(300);
+  try {
+    const gh = new GitHub(undefined, { baseUrl, timeoutMs: 50 });
+    await assert.rejects(
+      () => gh.patch('/slow-patch', { labels: ['bug'] }),
+      /GitHub API request timed out after 50ms for \/slow-patch \(set MAINTAINER_KIT_TIMEOUT_MS to change it\)/,
+    );
+    await assert.rejects(
+      () => gh.post('/slow-post', { body: 'hi' }),
+      /GitHub API request timed out after 50ms for \/slow-post \(set MAINTAINER_KIT_TIMEOUT_MS to change it\)/,
+    );
+  } finally {
+    await close();
+  }
+});
+
+test('a fast response succeeds within the timeout (GET, PATCH, POST)', async () => {
+  const { baseUrl, close } = await startDelayedServer(10, { ok: true });
+  try {
+    const gh = new GitHub(undefined, { baseUrl, timeoutMs: 5000 });
+    assert.deepEqual(await gh.get('/fast'), { ok: true });
+    assert.deepEqual(await gh.patch('/fast', { a: 1 }), { ok: true });
+    assert.deepEqual(await gh.post('/fast', { b: 2 }), { ok: true });
+  } finally {
+    await close();
+  }
+});
+
+test('MAINTAINER_KIT_TIMEOUT_MS controls the timeout when no option is given', async () => {
+  const saved = process.env.MAINTAINER_KIT_TIMEOUT_MS;
+  const { baseUrl, close } = await startDelayedServer(300);
+  try {
+    process.env.MAINTAINER_KIT_TIMEOUT_MS = '50';
+    const gh = new GitHub(undefined, { baseUrl });
+    assert.equal(gh.timeoutMs, 50);
+    await assert.rejects(() => gh.get('/slow'), /timed out after 50ms for \/slow/);
+  } finally {
+    await close();
+    if (saved === undefined) delete process.env.MAINTAINER_KIT_TIMEOUT_MS;
+    else process.env.MAINTAINER_KIT_TIMEOUT_MS = saved;
+  }
+});
+
+test('a timeout error with a token set never includes the token', async () => {
+  const { baseUrl, close } = await startDelayedServer(300);
+  try {
+    const gh = new GitHub(FAKE_TOKEN, { baseUrl, timeoutMs: 50 });
+    await assert.rejects(
+      () => gh.get('/slow'),
+      (err: unknown) => {
+        const msg = (err as Error).message;
+        assert.ok(!msg.includes(FAKE_TOKEN), `timeout error leaked the token: ${msg}`);
+        assert.match(msg, /timed out after 50ms/);
+        return true;
+      },
+    );
+  } finally {
+    await close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// mapWithConcurrency
+// ---------------------------------------------------------------------------
+
+test('mapWithConcurrency preserves input order with out-of-order completion', async () => {
+  const delays = [30, 10, 20, 0, 25];
+  const seenIndexes: number[] = [];
+  const out = await mapWithConcurrency([0, 1, 2, 3, 4], 5, async (item, index) => {
+    seenIndexes.push(index);
+    await new Promise((r) => setTimeout(r, delays[item]));
+    return item * 10;
+  });
+  assert.deepEqual(out, [0, 10, 20, 30, 40]);
+  assert.deepEqual([...seenIndexes].sort((a, b) => a - b), [0, 1, 2, 3, 4]);
+});
+
+test('mapWithConcurrency never exceeds the limit', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const out = await mapWithConcurrency(Array.from({ length: 10 }, (_, i) => i), 2, async (i) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 10));
+    inFlight -= 1;
+    return i;
+  });
+  assert.deepEqual(out, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(maxInFlight, 2, 'both slots used but never exceeded');
+});
+
+test('mapWithConcurrency defaults to 5 concurrent tasks', async () => {
+  assert.equal(DEFAULT_CONCURRENCY, 5);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await mapWithConcurrency(Array.from({ length: 12 }, (_, i) => i), undefined, async (i) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 10));
+    inFlight -= 1;
+    return i;
+  });
+  assert.ok(maxInFlight <= 5, `max in flight was ${maxInFlight}, expected <= 5`);
+  assert.equal(maxInFlight, 5, 'all 5 default slots used');
+});
+
+test('mapWithConcurrency treats a non-positive limit as 1', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const out = await mapWithConcurrency([1, 2, 3], 0, async (i) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight -= 1;
+    return i * 2;
+  });
+  assert.deepEqual(out, [2, 4, 6]);
+  assert.equal(maxInFlight, 1, 'limit 0 runs serially');
+});
+
+test('mapWithConcurrency propagates the first error and starts no new work after it', async () => {
+  const started: number[] = [];
+  await assert.rejects(
+    () => mapWithConcurrency([1, 2, 3, 4], 2, async (i) => {
+      started.push(i);
+      if (i === 2) throw new Error('boom-2');
+      await new Promise((r) => setTimeout(r, 5));
+      return i;
+    }),
+    /boom-2/,
+  );
+  // Item 2 fails immediately, so neither 3 nor 4 may start: item 1 was
+  // already in flight and is left to finish.
+  assert.deepEqual(started, [1, 2]);
+});
+
+test('mapWithConcurrency returns [] for empty input without calling fn', async () => {
+  let calls = 0;
+  assert.deepEqual(
+    await mapWithConcurrency([], 3, async () => { calls += 1; return 1; }),
+    [],
+  );
+  assert.equal(calls, 0);
+});
+
+// ---------------------------------------------------------------------------
+// POST (used by `release --apply`)
+// ---------------------------------------------------------------------------
+
+test('post sends a JSON body with the token and parses the response', async () => {
+  stubFetch((url, init) => {
+    assert.equal(init?.method, 'POST');
+    const headers = init?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, 'Bearer tok_test_12345');
+    assert.equal(headers['Content-Type'], 'application/json');
+    assert.deepEqual(JSON.parse(String(init?.body)), { tag_name: 'v0.2.0', draft: false });
+    return json({ id: 7, tag_name: 'v0.2.0' }, 201);
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  const res = await gh.post<{ id: number; tag_name: string }>('/repos/o/r/releases', {
+    tag_name: 'v0.2.0',
+    draft: false,
+  });
+  assert.deepEqual(res, { id: 7, tag_name: 'v0.2.0' });
+  assert.equal(calls[0]?.url, 'https://api.github.com/repos/o/r/releases');
+});
+
+test('post surfaces API errors like get does', async () => {
+  stubFetch(() => new Response('Validation Failed', { status: 422 }));
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => gh.post('/repos/o/r/releases', { tag_name: 'v0.2.0' }),
+    /GitHub API 422 for \/repos\/o\/r\/releases/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// tagCommitDate — annotated tags must be dereferenced
+// ---------------------------------------------------------------------------
+
+test('tagCommitDate resolves a lightweight tag straight to its commit', async () => {
+  stubFetch((url) => {
+    if (url.includes('/git/ref/tags/v1.0.0')) {
+      return json({ object: { sha: 'abc123', type: 'commit' } });
+    }
+    if (url.includes('/git/commits/abc123')) {
+      return json({ committer: { date: '2026-01-15T10:00:00Z' } });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+  const gh = new GitHub();
+  assert.equal(await gh.tagCommitDate('o', 'r', 'v1.0.0'), '2026-01-15T10:00:00Z');
+});
+
+test('tagCommitDate dereferences an annotated tag via /git/tags', async () => {
+  stubFetch((url) => {
+    if (url.includes('/git/ref/tags/v2.0.0')) {
+      return json({ object: { sha: 'tagsha', type: 'tag' } });
+    }
+    if (url.includes('/git/tags/tagsha')) {
+      return json({ object: { sha: 'commitsha', type: 'commit' } });
+    }
+    if (url.includes('/git/commits/commitsha')) {
+      return json({ committer: { date: '2026-02-20T12:00:00Z' } });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+  const gh = new GitHub();
+  assert.equal(await gh.tagCommitDate('o', 'r', 'v2.0.0'), '2026-02-20T12:00:00Z');
+});
+
+test('tagCommitDate returns null for an unknown tag', async () => {
+  stubFetch(() => new Response('Not Found', { status: 404 }));
+  const gh = new GitHub();
+  assert.equal(await gh.tagCommitDate('o', 'r', 'nope'), null);
 });
