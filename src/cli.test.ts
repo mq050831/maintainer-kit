@@ -38,10 +38,10 @@ function runCli(
   });
 }
 
-test('--help exits 0 and lists all six commands', () => {
+test('--help exits 0 and lists all commands', () => {
   const r = runCli(['--help']);
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors']) {
+  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'demo', 'motivate']) {
     assert.ok(r.stdout.includes(cmd), `--help should list ${cmd}`);
   }
   assert.match(r.stdout, /--token/);
@@ -439,4 +439,94 @@ test('release --apply without a token fails fast, before any API work', () => {
   const r = runCli(['release', 'owner/repo', '--version', 'v0.2.0', '--apply']);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--apply needs a GitHub token/);
+});
+
+test('--version exits 0 and prints the version plus a tip', () => {
+  const r = runCli(['--version']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /maintainer-kit 0\.2\.0/);
+  assert.match(r.stdout, /Tip: .+/);
+});
+
+test('motivate exits 0 with one line; --seed is deterministic', () => {
+  const a = runCli(['motivate']);
+  assert.equal(a.status, 0, a.stderr);
+  assert.ok(a.stdout.trim().length > 10);
+  const b = runCli(['motivate', '--seed', '42']);
+  const c = runCli(['motivate', '--seed', '42']);
+  assert.equal(b.status, 0, b.stderr);
+  assert.equal(b.stdout, c.stdout);
+  assert.ok(b.stdout.trim().length > 10);
+});
+
+test('demo runs offline: bare demo prints help, subcommands render fixture output', () => {
+  const help = runCli(['demo']);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /Demo mode/);
+  for (const [args, pattern] of [
+    [['demo', 'health'], /Repo health/],
+    [['demo', 'triage'], /Triage/],
+    [['demo', 'release-notes'], /v0\.4\.0/],
+    [['demo', 'stale'], /Stale/],
+    [['demo', 'contributors'], /Contributors/],
+    [['demo', 'first-issue'], /first-issue|No first-issue/],
+    [['demo', 'audit'], /Dependency audit/],
+    [['demo', 'weekly'], /Weekly digest/],
+    [['demo', 'labels'], /Label/],
+    [['demo', 'achievements'], /Achievements|No achievements/],
+    [['demo', 'leaderboard'], /Leaderboard|No activity/],
+    [['demo', 'pr-review'], /Maintainer review/],
+  ] as const) {
+    const r = runCli([...args]);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    assert.match(r.stdout, pattern, args.join(' '));
+  }
+});
+
+test('demo dashboard --out writes a self-contained HTML file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-demo-dash-'));
+  try {
+    const outFile = join(dir, 'sub', 'dashboard.html');
+    const r = runCli(['demo', 'dashboard', '--out', outFile]);
+    assert.equal(r.status, 0, r.stderr);
+    const html = readFileSync(outFile, 'utf8');
+    assert.match(html, /<!DOCTYPE html>/);
+    assert.match(html, /demo\/maintainer-kit/);
+    assert.ok(!/https?:\/\/(?!www\.w3\.org)/.test(html.replace(/http:\/\/www\.w3\.org/g, '')), 'dashboard must not load external resources');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('demo unknown subcommand and demo pr-review for a missing PR fail clearly', () => {
+  const r = runCli(['demo', 'nonsense']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Unknown demo command/);
+  const r2 = runCli(['demo', 'pr-review', '999']);
+  assert.notEqual(r2.status, 0);
+  assert.match(r2.stderr, /No demo PR #999/);
+});
+
+test('demo --apply is refused for write-capable subcommands', () => {
+  const r = runCli(['demo', 'labels', '--apply']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /read-only/);
+});
+
+test('new commands fail fast on bad arguments, before any network use', () => {
+  const cases: [string[], RegExp][] = [
+    [['dashboard'], /dashboard needs <owner\/repo>/],
+    [['dashboard', 'not-a-slug'], /Not a repo slug/],
+    [['review-queue'], /review-queue needs <owner\/repo>/],
+    [['milestone'], /milestone needs <owner\/repo>/],
+    [['labels'], /labels needs <owner\/repo>/],
+    [['achievements'], /achievements needs <owner\/repo>/],
+    [['leaderboard'], /leaderboard needs <owner\/repo>/],
+    [['labels', 'owner/repo', '--apply'], /--apply needs a GitHub token/],
+  ];
+  for (const [args, pattern] of cases) {
+    const r = runCli(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} should fail`);
+    assert.match(r.stderr, pattern, args.join(' '));
+  }
 });

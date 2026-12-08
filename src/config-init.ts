@@ -18,6 +18,7 @@ const KEY_COMMENTS: Record<string, string> = {
   staleExemptLabels: 'Labels that exempt an issue or PR from staleness.',
   generatedFilePatterns: 'Glob-ish patterns for generated files, excluded from pr-review risk scoring.',
   testDirs: 'Directories that hold tests, used to spot missing test coverage in pr-review.',
+  labels: 'Label definitions synced to the repo by `labels sync`: name -> { color (6 hex digits, no #), description? }.',
 };
 
 /**
