@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseAudit, parseOutdated } from './audit.js';
-import { renderDashboard, type DashboardData } from './dashboard.js';
+import { packageVersion, renderDashboard, type DashboardData } from './dashboard.js';
 import { scoreHealth, type HealthInputs } from './health.js';
 
 function healthInputs(overrides: Partial<HealthInputs> = {}): HealthInputs {
@@ -194,4 +194,121 @@ test('repo header shows the full name, description, branch, and open issues', ()
   assert.match(html, /Default branch: main/);
   assert.match(html, /Open issues: 3/);
   assert.match(html, /Generated 2026-12-08T12:00:00Z/);
+});
+
+test('header carries the inline SVG logo mark next to the repo name', () => {
+  const html = renderDashboard(data());
+  assert.match(html, /class="logo-mark"/, 'logo svg present');
+  assert.match(html, /aria-label="maintainer-kit logo"/);
+  assert.match(html, /<header>[\s\S]*<h1>octo\/demo<\/h1>/, 'logo sits in the header');
+  // Logo mark is drawn from the brand palette, not an external image.
+  assert.ok(html.includes('fill="#14b8a6"'), 'logo uses teal');
+  assert.ok(html.includes('fill="#f59e0b"'), 'logo uses amber');
+  assert.ok(html.includes('fill="#0f172a"'), 'logo uses navy');
+});
+
+test('every section heading carries an inline SVG icon (24x24, stroke 2, round caps)', () => {
+  const html = renderDashboard(data());
+  const headings = html.match(/<h2><span class="section-icon">([\s\S]*?)<\/span>/g);
+  assert.ok(headings, 'section headings with icons exist');
+  assert.equal(headings.length, 5, 'health, contributors, stale, PRs, audit each get an icon');
+  for (const h of headings) {
+    assert.match(h, /<svg[^>]*width="24" height="24"[^>]*>/, 'icon is 24x24');
+    assert.match(h, /stroke-width="2"/, 'icon stroke is 2');
+    assert.match(h, /stroke-linecap="round"/, 'icon caps are round');
+    assert.match(h, /stroke="currentColor"/, 'icon inherits its colour from CSS');
+  }
+  assert.match(html, /aria-label="Health score"/);
+  assert.match(html, /aria-label="Top contributors"/);
+  assert.match(html, /aria-label="Stale items"/);
+  assert.match(html, /aria-label="Recent merged PRs"/);
+  assert.match(html, /aria-label="Dependency audit"/);
+});
+
+test('design system: light and dark theme CSS variables, dot-grid background, cards', () => {
+  const html = renderDashboard(data());
+  // Light theme (default).
+  assert.ok(html.includes('--bg: #f8fafc'), 'light background');
+  assert.ok(html.includes('--card: #ffffff'), 'light cards');
+  assert.ok(html.includes('--ink: #0f172a'), 'navy headings');
+  assert.ok(html.includes('--accent: #14b8a6'), 'teal accent');
+  assert.ok(html.includes('--amber: #f59e0b'), 'amber highlight');
+  // Dark theme follows prefers-color-scheme.
+  assert.match(html, /@media \(prefers-color-scheme: dark\)/);
+  assert.ok(html.includes('--bg: #0f172a'), 'dark background');
+  assert.ok(html.includes('--card: #1e293b'), 'dark cards');
+  assert.ok(html.includes('--ink: #e2e8f0'), 'dark text');
+  // Subtle dot-grid background, drawn inline — no external image.
+  assert.match(html, /background-image: radial-gradient\(circle/);
+  // Sections are cards with the design-system radius and shadow.
+  assert.ok(html.includes('--radius: 12px'), 'card radius variable');
+  assert.match(html, /section\.card \{[^}]*border-radius: var\(--radius\)/);
+  assert.match(html, /section\.card \{[^}]*box-shadow: var\(--shadow\)/);
+});
+
+test('health gauge uses the palette: teal good, amber warn, red bad', () => {
+  const html = renderDashboard(data());
+  assert.match(html, /\.gauge-arc\.good \{ stroke: var\(--accent\); \}/);
+  assert.match(html, /\.gauge-arc\.warn \{ stroke: var\(--amber\); \}/);
+  assert.match(html, /\.gauge-arc\.bad \{ stroke: var\(--bad\); \}/);
+});
+
+test('contributors chart reads teal/amber from the CSS variables (top bar amber)', () => {
+  const html = renderDashboard(data());
+  assert.ok(html.includes("cssVar('--accent', '#14b8a6')"), 'bars are teal');
+  assert.ok(html.includes("cssVar('--amber', '#f59e0b')"), 'top contributor bar is amber');
+  assert.ok(html.includes('i === 0 ? amber : teal'), 'first bar highlighted');
+});
+
+test('no emoji anywhere in the HTML output', () => {
+  const html = renderDashboard(data({
+    health: scoreHealth(healthInputs({ contributorCommitCounts: [95, 5] })),
+  }));
+  assert.doesNotMatch(html, /⚠️/, 'bus-factor callout uses an SVG icon, not emoji');
+  assert.doesNotMatch(html, /\p{Extended_Pictographic}/u, 'no emoji pictographs');
+  assert.match(html, /Bus factor risk/, 'callout text still present');
+  assert.match(html, /aria-label="Warning"/, 'callout carries a warning icon');
+});
+
+test('no external URLs in src/href/link attributes or CSS', () => {
+  const html = renderDashboard(data());
+  assert.doesNotMatch(html, /src="https?:/);
+  assert.doesNotMatch(html, /href="https?:/);
+  assert.doesNotMatch(html, /<link\b/);
+  assert.doesNotMatch(html, /url\(https?:/);
+  assert.doesNotMatch(html, /@import/);
+});
+
+test('footer contains the package version and the generation timestamp', () => {
+  const version = packageVersion();
+  assert.notEqual(version, 'unknown', 'version is read from package.json');
+  const html = renderDashboard(data());
+  assert.ok(html.includes(`Generated by maintainer-kit v${version}`), 'footer names the version');
+  assert.ok(html.includes('2026-12-08T12:00:00Z'), 'footer carries the timestamp');
+  assert.match(html, /<footer>Generated by maintainer-kit v[\d.]+ &middot; 2026-12-08T12:00:00Z<\/footer>/);
+});
+
+test('an explicit version override is used in the footer', () => {
+  const html = renderDashboard(data({ version: '9.9.9' }));
+  assert.match(html, /Generated by maintainer-kit v9\.9\.9/);
+});
+
+test('merged PRs without diff stats show a dash, never +undefined', () => {
+  const html = renderDashboard(data({
+    recentMergedPRs: [{
+      number: 7,
+      title: 'No stats from the list endpoint',
+      body: null,
+      user: { login: 'gaearon' },
+      labels: [],
+      additions: undefined as unknown as number,
+      deletions: undefined as unknown as number,
+      changed_files: 0,
+      merged_at: '2026-12-07T10:00:00Z',
+      updated_at: '2026-12-07T10:00:00Z',
+      state: 'closed',
+    }],
+  }));
+  assert.doesNotMatch(html, /undefined/);
+  assert.match(html, /<td>—<\/td>/);
 });
