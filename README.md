@@ -325,6 +325,7 @@ npm test   # 438 tests, node:test, no network
 - [x] Request timeouts and parallel API calls (max 5 in flight)
 - [x] Static HTML dashboard (`dashboard`), review queue (`review-queue`), milestone progress (`milestone`), label sync (`labels`)
 - [x] Offline demo mode (`demo`), achievements (`achievements`), leaderboard (`leaderboard`), `motivate` and daily tips in `--version`
+- [x] Visual identity: logo, hero banner, SVG icon set, and a redesigned dashboard (light + dark themes)
 - [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects
