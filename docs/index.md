@@ -38,8 +38,11 @@ maintainer-kit audit
 Read-only by default. Only these write, and only when asked: `triage
 --apply` (labels) and `triage --close-duplicates --apply` (close
 duplicates) write to GitHub, `pr-review --comment` posts a PR comment,
-`release --apply` creates a GitHub release, and `release-notes --write
-<file>` writes to a local file. All GitHub writes need a token
+`release --apply` creates a GitHub release, `stale --close --apply`
+closes stale items, `labels --apply` creates or updates repo labels,
+`config init` writes `.maintainerkit.json`, `dashboard --out` writes an
+HTML file, and `release-notes --write <file>` writes to a local file.
+All GitHub writes need a token
 (`GITHUB_TOKEN` / `GH_TOKEN` env, or `--token`).
 
 See the [README](../README.md) for the project overview and

@@ -26,6 +26,7 @@ for what each released version actually contains.
 - [x] Documentation: command reference, configuration guide, design guide, real-world examples, troubleshooting, changelog
 - [x] Natural watercolor brand: line-art squirrel logo, watercolor hero banner, remade features strip, new dashboard header logo
 - [x] Activity trends (`trends`) with a Trends chart in the dashboard; repo comparison (`compare`); dependency freshness (`deps`); maintainer insights (`insights`); stale cleanup (`stale --close`)
+- [x] First-response SLA tracking (`response-time`); CODEOWNERS coverage of open PRs (`codeowners`); release readiness checklist (`release-ready`)
 
 ## Planned
 

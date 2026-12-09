@@ -13,7 +13,7 @@ git clone https://github.com/mq050831/maintainer-kit.git
 cd maintainer-kit
 npm install
 npm run build   # tsc, outputs to dist/
-npm test        # node:test, no network — 453 tests passing
+npm test        # node:test, no network — 590 tests passing
 ```
 
 Run the CLI from source with `node dist/cli.js <command>` (or
@@ -25,12 +25,12 @@ Run the CLI from source with `node dist/cli.js <command>` (or
   `node:child_process`, built-in `fetch`) and the `typescript` dev
   dependency. If a feature seems to need a library, it probably needs a
   smaller design instead.
-- **ESM TypeScript**, strict mode. `import … from './foo.js'` — note the
-  `.js` extension on relative imports, even though the source is `.ts`.
+- **ESM TypeScript**, strict mode. `import foo from './foo.js'` (note the
+  `.js` extension on relative imports, even though the source is `.ts`).
 - **Pure functions where possible.** The GitHub API wrapper
   (`src/github.ts`) is the only place that talks to the network; the
   audit runner (`src/audit.ts`) is the only place that shells out.
-  Everything else — grouping, risk rules, triage, stale detection —
+  Everything else (grouping, risk rules, triage, stale detection)
   is a pure function with an offline unit test.
 - **No stubs, no placeholders.** If a behaviour can't be implemented
   yet, leave it out and say so in the PR; don't ship a function that
@@ -42,12 +42,12 @@ Run the CLI from source with `node dist/cli.js <command>` (or
 ## How to add a command
 
 1. Add the pure logic in a new `src/<command>.ts` (or extend an existing
-   module) with an exported `…ToMarkdown` renderer.
+   module) with an exported `<name>ToMarkdown` renderer.
 2. Add offline tests in `src/<command>.test.ts` (or the nearest existing
    test file) using fixtures, not the network.
 3. Wire it in `src/cli.ts`: parse flags in `parseFlags`, add a
    `cmd<Command>` handler, and update the `USAGE` string. Keep `--json`
-   output working — every command prints Markdown by default and JSON
+   output working: every command prints Markdown by default and JSON
    with `--json`.
 4. Document it in `docs/commands.md` and update the README's command
    table.
@@ -71,7 +71,7 @@ and never paste a token into a command line in a shared terminal.
 ## Release process
 
 1. Bump `version` in `package.json`.
-2. Create or update `CHANGELOG.md` — generate the section with
+2. Create or update `CHANGELOG.md`: generate the section with
    `node dist/cli.js release-notes mq050831/maintainer-kit --since <prev-tag> --version v<X.Y.Z> --changelog`
    and paste it at the top, under the `## [Unreleased]` section if
    there is one.

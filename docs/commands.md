@@ -49,6 +49,9 @@ Environment:
 | `compare <owner/repo> <owner/repo>` | Side-by-side health comparison of two repos. | `--json` |
 | `deps` | Dependency freshness for the local project. | `--dir`, `--json` |
 | `insights <owner/repo>` | Maintainer insights: bus factor, concentration, single-maintainer risk, first-time vs returning. | `--since`, `--json` |
+| `response-time <owner/repo>` | First-response SLA: median and p90 time to a first non-author reply, per-label breakdown, still-waiting list. | `--days`, `--sla-hours`, `--limit`, `--json` |
+| `codeowners <owner/repo>` | CODEOWNERS coverage: which changed files in open PRs lack an owner, and who owns what. | `--limit`, `--json` |
+| `release-ready <owner/repo>` | Release readiness checklist: CI, branch protection, CHANGELOG, open blockers, version tag. | `--version`, `--json` |
 
 Every command also accepts `--json` and the global `--token` flag. Details
 and examples for each command follow below.
@@ -497,9 +500,12 @@ Print the version plus today's maintainer tip (rotates daily).
 
 ```sh
 maintainer-kit --version
-# maintainer-kit 0.2.0
-# Tip: Write release notes for the person upgrading at midnight, not for the git log.
+# maintainer-kit 0.4.0
+# Tip: Close with a reason, not just a click. A one-line explanation prevents the same issue twice.
 ```
+
+The tip rotates daily, so the line after the version changes each
+day.
 
 ## `trends <owner/repo> [--weeks <n>] [--json]`
 
@@ -603,3 +609,77 @@ The analysis covers the latest 300 commits (the `listCommits` cap),
 so on very active repos the counts are lower bounds and the report
 says so. A contributor whose earlier commits fell outside that
 window can look first-time. Read-only.
+
+## `response-time <owner/repo> [--days <n>] [--sla-hours <n>] [--limit <n>]`
+
+First-response SLA tracking: how long issues and PRs wait for a first
+reply from someone other than the author. The report gives the median
+and 90th percentile first-response time, the share of answered items
+within the SLA target, a per-label breakdown (median and within-SLA
+share per label), and a list of items still waiting for a first
+response, oldest wait first.
+
+```sh
+maintainer-kit response-time facebook/react
+maintainer-kit response-time facebook/react --days 7 --sla-hours 4
+maintainer-kit response-time facebook/react --json
+```
+
+`--days` sets the window: only items created in the last N days count
+(default 30). `--sla-hours` sets the SLA target in hours (default 24).
+`--limit` caps the sample at the N newest items in the window (default
+30), so each item needs one comments call and a busy repo never
+triggers an unbounded walk. "First response" means the first comment
+by someone other than the item's author; a comment by the author (for
+example, adding details) does not count. A bot commenting under its
+own account does count, which the API cannot cheaply distinguish, so
+treat the numbers as a responsiveness signal, not an exact
+human-response time. Items whose first 10 comments are all from the
+author are reported as unanswered rather than guessed at. Read-only.
+
+## `codeowners <owner/repo> [--limit <n>]`
+
+CODEOWNERS coverage: which changed files in open PRs lack an owner,
+and who owns what. The report lists every sampled open PR with its
+uncovered files, the full list of uncovered files, and a per-owner
+table of changed files owned.
+
+```sh
+maintainer-kit codeowners facebook/react
+maintainer-kit codeowners facebook/react --limit 10 --json
+```
+
+The CODEOWNERS file is read from `.github/CODEOWNERS`, `CODEOWNERS`,
+or `docs/CODEOWNERS`, in that order (the order GitHub checks them).
+Pattern matching follows GitHub's rules: a pattern without a slash
+matches the file name anywhere, a leading slash anchors to the repo
+root, a trailing slash matches everything under a directory, `*`
+matches within one directory, `**` matches across directories, and
+the last matching rule wins. `--limit` caps the sample at the N
+oldest-waiting open PRs (default 30), one files call per PR. When no
+CODEOWNERS file exists, the report says so and every changed file
+counts as uncovered. Read-only.
+
+## `release-ready <owner/repo> [--version <vX.Y.Z>]`
+
+Release readiness checklist: verify a repo is ready to ship before
+cutting a release. It checks CI status on the default branch head,
+branch protection on the default branch, CHANGELOG presence, open
+blockers, and (with `--version`) that the tag does not already exist.
+
+```sh
+maintainer-kit release-ready facebook/react
+maintainer-kit release-ready facebook/react --version v19.2.1
+maintainer-kit release-ready facebook/react --json
+```
+
+Each check reports `pass`, `fail`, `warn`, or `unknown`, with a
+one-line detail. The verdict is "ready to release" when no check
+fails; warnings do not block a release but are listed so the
+maintainer can decide. Open blockers are open issues or PRs carrying
+a label matching `blocker` (for example, `blocker` or
+`release-blocker`). A check that cannot be measured reports `warn`
+or `unknown` instead of passing or failing silently: no CI status
+on the head commit, and branch protection that cannot be read
+(for example, a token without permission) are both reported that
+way. Read-only.

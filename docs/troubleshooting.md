@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Error messages in this guide are quoted from real runs on 2026-12-08
+Error messages in this guide are quoted from real runs on 2026-12-09
 unless marked otherwise. Run `maintainer-kit doctor` first for most
 setup problems. It checks the token, the config file, Node/npm, and
 the cache directory, with a fix hint per item.
@@ -46,12 +46,12 @@ rejection verbatim:
 
 ```text
 $ GITHUB_TOKEN=ghp_invalidtoken1234567890 maintainer-kit doctor
-- ❌ **GitHub token** — Token check failed: GitHub API 401 for /rate_limit: {
+- [FAIL] **GitHub token**: Token check failed: GitHub API 401 for /rate_limit: {
   "message": "Bad credentials",
   "documentation_url": "https://docs.github.com/rest",
   "status": "401"
 }
-  Fix: Check --token / GITHUB_TOKEN / GH_TOKEN — the token may be expired, revoked, or mistyped.
+  Fix: Check --token / GITHUB_TOKEN / GH_TOKEN. The token may be expired, revoked, or mistyped.
 ```
 
 Fix: the token is expired, revoked, or mistyped. Generate a new one
@@ -96,7 +96,7 @@ error. GitHub deliberately doesn't distinguish them:
 
 ```text
 $ maintainer-kit health thisownerdoesnotexist12345/nonexistentrepo123
-maintainer-kit: GitHub API 404 for /repos/thisownerdoesnotexist12345/nonexistentrepo123/pulls?state=open&per_page=100&page=1: {"message":"Not Found","documentation_url":"https://docs.github.com/rest/pulls/pulls#list-pull-requests","status":"404"}
+maintainer-kit: GitHub API 404 for /repos/thisownerdoesnotexist12345/nonexistentrepo123/issues?state=open&per_page=100&page=1: {"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/issues#list-repository-issues","status":"404"}
 Check the owner/repo slug (owner/repo or a https://github.com/owner/repo URL). If the repo is private, set a token with access via --token or GITHUB_TOKEN.
 ```
 
@@ -130,9 +130,9 @@ With the registry unreachable (verified live with a dead registry
 URL), the report warns instead of reporting zero:
 
 ```text
-> ⚠️ npm audit produced no result (registry unreachable?) — vulnerability counts are incomplete, not necessarily zero.
+> npm audit produced no result (registry unreachable?). Vulnerability counts are incomplete, not necessarily zero.
 
-> ⚠️ npm outdated produced no result (registry unreachable?) — outdated counts are incomplete.
+> npm outdated produced no result (registry unreachable?). Outdated counts are incomplete.
 ```
 
 A clean-looking audit on a dead network is never mistaken for a clean
@@ -152,7 +152,7 @@ load it:
 
 ```text
 $ maintainer-kit doctor
-- ❌ **Config file** — Invalid config in /tmp/mk-trouble/.maintainerkit.json: Invalid JSON in /tmp/mk-trouble/.maintainerkit.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+- [FAIL] **Config file**: Invalid config in /tmp/mk-trouble/.maintainerkit.json: Invalid JSON in /tmp/mk-trouble/.maintainerkit.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)
   Fix: Fix or remove the file, or run from a directory without one.
 ```
 
@@ -166,7 +166,7 @@ above your working directory.
 
 ```text
 $ maintainer-kit config init
-maintainer-kit: .maintainerkit.json already exists at /tmp/mk-trouble/.maintainerkit.json — use --force to overwrite it (your current file will be replaced).
+maintainer-kit: .maintainerkit.json already exists at /tmp/mk-trouble/.maintainerkit.json. Use --force to overwrite it (your current file will be replaced).
 ```
 
 This is deliberate: a hand-tuned config is never clobbered by
@@ -179,7 +179,7 @@ instead of failing:
 
 ```text
 $ maintainer-kit release-notes mq050831/maintainer-kit --since v9.9.9 --version v0.2.0
-warning: could not resolve tag "v9.9.9" in mq050831/maintainer-kit — showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.
+warning: could not resolve tag "v9.9.9" in mq050831/maintainer-kit. Showing all merged pull requests instead. Check the tag name (git tag -l) or drop --since.
 ```
 
 Fix: check the tag name (`git tag -l` in the repo) or drop `--since`.

@@ -7,11 +7,72 @@ on `main`. (No git tags have been published yet. Versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
+## [v0.4.0] - 2026-12-09
+
+The release that adds three maintainer capabilities and fixes 11
+correctness bugs found by adversarial review: 28 commands, and a test
+suite grown from 523 to 590 tests passing offline.
+
+### Added
+
+- First-response SLA tracking (`response-time`): median and p90 time
+  from opened to first non-author reply, share within the SLA target
+  (default 24h), per-label breakdown, and the still-waiting list,
+  oldest first.
+- CODEOWNERS coverage of open PRs (`codeowners`): which changed files
+  lack an owner, per-PR uncovered files, and a per-owner table of
+  changed files owned. Reads `.github/CODEOWNERS`, `CODEOWNERS`, or
+  `docs/CODEOWNERS` in GitHub's order.
+- Release readiness checklist (`release-ready`): CI status on the
+  default branch head, branch protection, CHANGELOG presence, open
+  blockers, and whether the version tag is still free. Unmeasurable
+  checks report `warn` or `unknown` instead of passing silently.
+
+### Fixed
+
+- `audit`: no longer prints a Clean line when the registry was
+  unreachable and the counts are incomplete. The dashboard audit card
+  now shows the same warnings and also suppresses its Clean line.
+- `triage --apply`: re-triaging no longer stacks old `priority:`
+  labels; the old priority label is replaced.
+- `dashboard`: a merged PR from a deleted (null-user) account no
+  longer crashes rendering; it shows as `ghost`. Quick actions no
+  longer list `compare` and `deps` commands that cannot run as
+  printed.
+- `deps`: a dependency installed newer than the registry latest is
+  now `up-to-date`, not outdated.
+- `changelog-write`: a prerelease heading such as `## [v0.2.0-beta]`
+  no longer blocks writing the `v0.2.0` section.
+- `motivate --seed`: a non-numeric value now fails with a clear
+  error instead of silently using seed 0.
+- `pr-comment`: comment POSTs now use the GitHub instance's base URL
+  instead of a hardcoded `api.github.com`.
+- `compare`: stale counts now honor the configured exempt labels,
+  matching `stale`.
+- `health`: the first-response sample now orders mixed-precision ISO
+  timestamps as instants, not strings.
+
+### Changed
+
+- GitHub API errors are clearer: a non-JSON 200 response and an
+  unreachable host now name the path and the likely cause instead of
+  leaking a bare `SyntaxError` or `fetch failed`. Cache keys now
+  include the API base URL, so two instances cannot share entries.
+- `health` fetches first-response comments with 5 in flight instead
+  of one at a time (about 11 to 13 percent faster on huge repos), and
+  a search rate-limit error now surfaces instead of silently
+  degrading the counts.
+- CLI output: all standalone reports use `#` headings; `doctor`
+  reports `[PASS]`, `[WARN]`, `[FAIL]` instead of emoji; counts use
+  thousands separators; singular and plural forms are correct; each
+  report ends with exactly one footer. Triage prints one `- Changes:`
+  line per issue and one mode line per run.
+
 ## [v0.3.0] - 2026-12-08
 
 The release that redrew the brand and added five maintainer capabilities:
 25 commands, an interactive Trends chart in the dashboard, and a test
-suite grown from 453 to 519 tests passing offline.
+suite grown from 453 to 523 tests passing offline.
 
 ### Added
 
@@ -49,7 +110,7 @@ suite grown from 453 to 519 tests passing offline.
 The release that turned a four-command tool into a full maintainer
 workbench: 20 commands, an offline demo mode, a static HTML dashboard,
 contributor recognition, and a visual identity. Test suite grew from
-78 to 452 tests passing offline.
+78 to 453 tests passing offline.
 
 ### Added
 
