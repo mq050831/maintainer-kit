@@ -159,3 +159,47 @@ test('a 422 error is a generic API error without the token', async () => {
     },
   );
 });
+
+
+test('postIssueComment uses the GitHub instance base URL when overridden', async () => {
+  stubFetch(() => json({ id: 1, html_url: 'https://example.invalid/c/1', body: 'x' }));
+  const gh = new GitHub(FAKE_TOKEN, { baseUrl: 'http://127.0.0.1:9' });
+  await postIssueComment(gh, 'o', 'r', 3, 'x');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:9/repos/o/r/issues/3/comments');
+});
+
+
+test('a 200 with a non-JSON body rejects with a clear error naming the path', async () => {
+  stubFetch(() => new Response('<html>proxy error</html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => postReviewComment(gh, 'o', 'r', 7, 'LGTM'),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      assert.match(msg, /non-JSON response for \/repos\/o\/r\/issues\/7\/comments \(status 200/);
+      assert.doesNotMatch(msg, /Unexpected token/, 'no bare SyntaxError leaks through');
+      assert.ok(!msg.includes(FAKE_TOKEN), `error leaked the token: ${msg}`);
+      return true;
+    },
+  );
+});
+
+test('a fetch failure is wrapped with the path instead of a bare fetch failed', async () => {
+  stubFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => postReviewComment(gh, 'o', 'r', 7, 'LGTM'),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      assert.match(msg, /GitHub API request failed for \/repos\/o\/r\/issues\/7\/comments: fetch failed/);
+      assert.ok(!msg.includes(FAKE_TOKEN), `error leaked the token: ${msg}`);
+      return true;
+    },
+  );
+});

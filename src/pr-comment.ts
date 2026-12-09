@@ -6,7 +6,7 @@
 // and always requires a token: without one the call fails fast with a
 // clear error. The token is never included in any error message.
 
-import { GitHub, resolveToken } from './github.js';
+import { GitHub, parseJsonResponse, resolveToken, wrapFetchError } from './github.js';
 
 const BASE = 'https://api.github.com';
 
@@ -68,10 +68,10 @@ function timeoutMs(): number {
   return 30_000;
 }
 
-async function postJson<T>(path: string, token: string, body: unknown): Promise<T> {
+async function postJson<T>(path: string, token: string, body: unknown, baseUrl: string = BASE): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await fetch(`${baseUrl}${path}`, {
       method: 'POST',
       headers: {
         Accept: 'application/vnd.github+json',
@@ -87,10 +87,10 @@ async function postJson<T>(path: string, token: string, body: unknown): Promise<
     if (err instanceof Error && err.name === 'TimeoutError') {
       throw new Error(`GitHub API request timed out after ${timeoutMs()}ms for ${path} (set MAINTAINER_KIT_TIMEOUT_MS to change it)`);
     }
-    throw err;
+    throw wrapFetchError(err, path);
   }
   if (!res.ok) throwForPostError(res, path, await res.text());
-  return (await res.json()) as T;
+  return parseJsonResponse<T>(res, path);
 }
 
 /**
@@ -116,6 +116,7 @@ export async function postIssueComment(
     `/repos/${owner}/${repo}/issues/${issueNumber}/comments`,
     resolved,
     { body },
+    gh.apiBaseUrl,
   );
 }
 

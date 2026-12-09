@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mapWithConcurrency } from './github.js';
+import { formatCount } from './format.js';
 
 export const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
 const FETCH_TIMEOUT_MS = 30_000;
@@ -272,7 +273,10 @@ function classify(current: string | null, latest: string | null): DepEntry['stat
   const cur = parseVersion(current);
   const lat = parseVersion(latest);
   if (!cur || !lat) return 'unknown';
-  if (compareVersions(cur, lat) === 0) return 'up-to-date';
+  // At or ahead of the latest published version there is nothing to
+  // update to: a newer-than-latest install (e.g. a prerelease, or a
+  // version rolled back on the registry) is up to date, not outdated.
+  if (compareVersions(cur, lat) >= 0) return 'up-to-date';
   return cur.major === lat.major ? 'minor' : 'major';
 }
 
@@ -378,14 +382,14 @@ export async function auditDeps(dir: string, opts: DepsOptions = {}): Promise<De
 
 export function depsToMarkdown(report: DepsReport): string {
   const lines = [
-    `## Dependency freshness: ${report.dir}`,
+    `# Dependency freshness: ${report.dir}`,
     ``,
   ];
   if (report.total === 0) {
     lines.push(`No direct dependencies declared in package.json.`, ``);
   } else {
     const score = report.score === null ? 'n/a' : `${report.score}/100`;
-    lines.push(`- Freshness score: ${score} (${report.total} direct dependencies: ${report.upToDate} up to date, ${report.minor} minor, ${report.major} major, ${report.unknown} unknown)`, ``);
+    lines.push(`- Freshness score: ${score} (${formatCount(report.total)} direct dependencies: ${formatCount(report.upToDate)} up to date, ${formatCount(report.minor)} minor, ${formatCount(report.major)} major, ${formatCount(report.unknown)} unknown)`, ``);
   }
   if (report.warnings.length > 0) {
     for (const w of report.warnings) lines.push(`> ${w}`, ``);

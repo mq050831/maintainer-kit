@@ -13,6 +13,7 @@
 // project cannot afford to lose at once.
 
 import { summarizeContributors, type CommitInput, type ContributorSummary } from './contributors.js';
+import { formatCount } from './format.js';
 
 export type MaintainerRisk = 'none' | 'moderate' | 'high' | 'critical';
 
@@ -139,10 +140,10 @@ export function insightsToMarkdown(report: InsightsReport): string {
   const lines = [
     `# Maintainer insights: ${report.repo} (${report.window})`,
     ``,
-    `- Total commits: ${report.totalCommits}${report.capped ? ' (latest 300 commits analysed)' : ''}`,
-    `- Total contributors: ${report.totalContributors}`,
+    `- Total commits: ${formatCount(report.totalCommits)}${report.capped ? ' (latest 300 commits analysed)' : ''}`,
+    `- Total contributors: ${formatCount(report.totalContributors)}`,
     `- Bus factor: ${report.busFactor}${report.totalCommits > 0 ? ` (top ${report.busFactor} contributor${report.busFactor === 1 ? '' : 's'} wrote ${pct(report.busFactorShare)} of commits)` : ''}`,
-    `- Top contributor: ${report.topContributor ? `@${report.topContributor.login}: ${report.topContributor.commits} commits (${pct(report.topContributor.share)})` : '-'}`,
+    `- Top contributor: ${report.topContributor ? `@${report.topContributor.login}: ${formatCount(report.topContributor.commits)} commits (${pct(report.topContributor.share)})` : '-'}`,
     `- Top 3 share: ${pct(report.top3Share)}`,
     ``,
   ];
@@ -152,8 +153,8 @@ export function insightsToMarkdown(report: InsightsReport): string {
   lines.push(
     `## First-time vs returning contributors (${report.window})`,
     ``,
-    `- First-time: ${report.firstTime}`,
-    `- Returning: ${report.returning}`,
+    `- First-time: ${formatCount(report.firstTime)}`,
+    `- Returning: ${formatCount(report.returning)}`,
     ``,
   );
   if (report.contributors.length > 0) {
@@ -161,7 +162,7 @@ export function insightsToMarkdown(report: InsightsReport): string {
     lines.push(`| # | Contributor | Commits | Share | First seen |`);
     lines.push(`|---:|---|---:|---:|---|`);
     report.contributors.slice(0, 10).forEach((c, i) => {
-      lines.push(`| ${i + 1} | @${c.login} | ${c.commits} | ${pct(report.totalCommits > 0 ? c.commits / report.totalCommits : 0)} | ${c.firstSeen.slice(0, 10)} |`);
+      lines.push(`| ${i + 1} | @${c.login} | ${formatCount(c.commits)} | ${pct(report.totalCommits > 0 ? c.commits / report.totalCommits : 0)} | ${c.firstSeen.slice(0, 10)} |`);
     });
     lines.push(``);
   } else {

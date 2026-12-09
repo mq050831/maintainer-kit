@@ -95,3 +95,14 @@ test('a different version is accepted after a refused one', () => {
   assert.match(third.content, /## \[0\.2\.0\]/);
   assert.equal((third.content.match(/## \[0\.2\.0\]/g) ?? []).length, 1, 'no duplication');
 });
+
+test('a prerelease heading does not block the release version', () => {
+  assert.equal(hasChangelogVersion('## [v0.2.0-beta] - 2026-01-01\n', 'v0.2.0'), false);
+  assert.equal(hasChangelogVersion('## [v0.2.0] - 2026-01-01\n', 'v0.2.0'), true);
+  assert.equal(hasChangelogVersion('## v0.2.0 - 2026-01-01\n', 'v0.2.0'), true);
+  assert.equal(
+    prependChangelog('## [v0.2.0-beta] - 2026-01-01\n', SECTION, 'v0.2.0').changed,
+    true,
+    'the release version can still be added alongside the prerelease',
+  );
+});

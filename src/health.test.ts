@@ -380,3 +380,135 @@ test('fetchHealthInputs tolerates missing files and reports null median when not
   const report = scoreHealth(inputs);
   assert.ok(report.score < 30, `all-absent repo scored ${report.score}`);
 });
+
+test('first-response sample orders mixed-precision ISO timestamps as instants', async () => {
+  // 12 open issues; the sample takes the 10 newest. The issue created
+  // at 00:00:10.500Z is newer than the one at 00:00:10Z, but as a
+  // string "...10.500Z" sorts before "...10Z" ('.' < 'Z'), so a string
+  // sort drops the wrong issue from the sample and the median changes.
+  const hours: Record<number, number> = {};
+  const issues: { number: number; created_at: string }[] = [];
+  const mkIssue = (n: number, created: string, h: number) => {
+    hours[n] = h;
+    issues.push({
+      number: n,
+      title: `issue ${n}`,
+      body: null,
+      user: { login: 'a' },
+      labels: [],
+      created_at: created,
+      updated_at: created,
+      comments: 1,
+    } as unknown as { number: number; created_at: string });
+  };
+  // 9 genuinely newer issues (seconds 11..19), response times 2..18h.
+  for (let s = 11; s <= 19; s += 1) {
+    mkIssue(s, `2026-12-01T00:00:${String(s).padStart(2, '0')}Z`, (s - 10) * 2);
+  }
+  // Boundary pair: 10.500Z is newer than 10Z.
+  mkIssue(105, '2026-12-01T00:00:10.500Z', 100);
+  mkIssue(10, '2026-12-01T00:00:10Z', 4);
+  mkIssue(9, '2026-12-01T00:00:09Z', 6);
+  stubFetch((url) => {
+    if (url.includes('/readme') || url.includes('/license')) {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (url.includes('/contents/')) return new Response('Not Found', { status: 404 });
+    if (url.includes('/search/issues')) return json({ total_count: 0 });
+    if (url.includes('/issues?state=open')) {
+      const page = new URL(url).searchParams.get('page');
+      if (page !== '1') return json([]);
+      return json(issues);
+    }
+    if (url.includes('/pulls?state=open')) return json([]);
+    const commentMatch = /\/issues\/(\d+)\/comments/.exec(url);
+    if (commentMatch) {
+      const n = Number(commentMatch[1]);
+      const issue = issues.find((i) => i.number === n) as { created_at: string };
+      const first = new Date(new Date(issue.created_at).getTime() + hours[n] * 60 * 60 * 1000).toISOString();
+      return json([{ created_at: first }]);
+    }
+    if (url.includes('/commits')) return json([]);
+    throw new Error(`unexpected URL: ${url}`);
+  });
+  const gh = new GitHub();
+  const inputs = await fetchHealthInputs(gh, 'o', 'r', { responseSampleSize: 10 });
+  // Correct sample: 2,4,6,8,10,12,14,16,18,100 -> median (10+12)/2 = 11.
+  // String-sorted sample swaps the 100h issue for the 4h one -> median 9.
+  assert.equal(inputs.medianFirstResponseHours, 11);
+});
+
+
+test('fetchHealthInputs surfaces a search rate limit instead of silently degrading', async () => {
+  stubFetch((url) => {
+    if (url.includes('/readme') || url.includes('/license')) {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (url.includes('/contents/')) return new Response('Not Found', { status: 404 });
+    if (url.includes('/search/issues')) {
+      return new Response('Forbidden', {
+        status: 403,
+        headers: { 'x-ratelimit-reset': '1790000000', 'x-ratelimit-remaining': '0' },
+      });
+    }
+    if (url.includes('/issues?state=open')) return json([]);
+    if (url.includes('/pulls?state=open')) return json([]);
+    if (url.includes('/comments')) return json([]);
+    if (url.includes('/commits')) return json([]);
+    throw new Error(`unexpected URL: ${url}`);
+  });
+
+  const gh = new GitHub();
+  await assert.rejects(
+    () => fetchHealthInputs(gh, 'o', 'r'),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      assert.match(msg, /GitHub API rate limit hit \(403\)/);
+      assert.ok(msg.includes(new Date(1790000000 * 1000).toISOString()), 'reset time present');
+      return true;
+    },
+  );
+});
+
+test('fetchHealthInputs fetches first-response comments concurrently, not one at a time', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/comments')) {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await new Promise((r) => setTimeout(r, 30));
+        return json([{ created_at: '2026-12-01T02:00:00Z' }]); // +2h
+      } finally {
+        inFlight -= 1;
+      }
+    }
+    if (url.includes('/readme') || url.includes('/license')) {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (url.includes('/contents/')) return new Response('Not Found', { status: 404 });
+    if (url.includes('/search/issues')) return json({ total_count: 0 });
+    if (url.includes('/issues?state=open')) {
+      return json([
+        {
+          number: 10, title: 'a', body: null, user: { login: 'a' },
+          labels: [], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          number: 9, title: 'b', body: null, user: { login: 'a' },
+          labels: [], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+        },
+      ]);
+    }
+    if (url.includes('/pulls?state=open')) return json([]);
+    if (url.includes('/commits')) return json([]);
+    throw new Error(`unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  const gh = new GitHub();
+  const inputs = await fetchHealthInputs(gh, 'o', 'r');
+  assert.equal(maxInFlight, 2, 'both comment fetches overlapped');
+  assert.equal(inputs.medianFirstResponseHours, 2, 'median still computed from both samples');
+});

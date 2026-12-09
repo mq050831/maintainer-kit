@@ -4,6 +4,7 @@
 // applies the plan (create/update via the GitHub API) only with --apply.
 
 import type { LabelSpec } from './config.js';
+import { formatCount } from './format.js';
 
 export type { LabelSpec };
 
@@ -105,9 +106,12 @@ export function labelSyncToMarkdown(changes: LabelChange[], dryRun = true): stri
   const creates = changes.filter((c) => c.action === 'create').length;
   const updates = changes.filter((c) => c.action === 'update').length;
   const noops = changes.filter((c) => c.action === 'noop').length;
-  lines.push(`- To create: ${creates}`);
-  lines.push(`- To update: ${updates}`);
-  lines.push(`- Already in sync: ${noops}`);
+  // The summary states what happened in applied mode and what would
+  // happen in a dry run: "To create" after --apply would claim the
+  // labels still do not exist.
+  lines.push(`- ${dryRun ? 'To create' : 'Created'}: ${formatCount(creates)}`);
+  lines.push(`- ${dryRun ? 'To update' : 'Updated'}: ${formatCount(updates)}`);
+  lines.push(`- Already in sync: ${formatCount(noops)}`);
   lines.push('');
   if (changes.length === 0) {
     lines.push('No labels configured. Nothing to sync.');

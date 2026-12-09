@@ -596,11 +596,13 @@ test('buildTrendData defaults to 8 weeks and counts a Sunday in the Monday week'
 test('quick actions list the new commands, including stale --close', () => {
   const html = renderDashboard(data());
   assert.ok(html.includes('maintainer-kit trends octo/demo'), 'trends command listed');
-  assert.ok(html.includes('maintainer-kit compare octo/demo'), 'compare command listed');
-  assert.ok(html.includes('maintainer-kit deps octo/demo'), 'deps command listed');
   assert.ok(html.includes('maintainer-kit insights octo/demo'), 'insights command listed');
   assert.ok(html.includes('maintainer-kit stale octo/demo --close'), 'stale --close command listed');
   assert.ok(html.includes('maintainer-kit health octo/demo'), 'existing health command still listed');
+  // compare needs a second repo and deps takes no positional arguments,
+  // so neither can run as printed with one slug: they must not be listed.
+  assert.ok(!html.includes('maintainer-kit compare octo/demo'), 'compare is not listed with a single repo');
+  assert.ok(!html.includes('maintainer-kit deps octo/demo'), 'deps is not listed with a repo slug');
 });
 
 // --- Headless Chromium checks (CDP) ---------------------------------------
@@ -840,4 +842,29 @@ test('headless Chromium: glass renders, theme toggle, tabs, filters, sort, colla
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a merged PR from a deleted (null-user) account renders as ghost instead of crashing', () => {
+  const base = data().recentMergedPRs[0];
+  const ghost = { ...base, user: null } as unknown as typeof base;
+  const html = renderDashboard(data({ recentMergedPRs: [ghost] }));
+  assert.ok(html.includes('ghost'), 'null author falls back to ghost in the PR table, timeline, and payload');
+  assert.match(html, /Add the widget/);
+});
+
+test('audit warnings are shown and suppress the Clean line', () => {
+  const html = renderDashboard(data({
+    audit: parseAudit({}),
+    outdated: parseOutdated({}),
+    auditWarnings: ['npm audit produced no result (registry unreachable?). Vulnerability counts are incomplete, not necessarily zero.'],
+  }));
+  assert.match(html, /registry unreachable/);
+  assert.doesNotMatch(html, /Clean: no vulnerabilities/, 'zero counts from a failed audit are not a clean audit');
+});
+
+test('quick actions list only commands that run as printed', () => {
+  const html = renderDashboard(data());
+  assert.doesNotMatch(html, /maintainer-kit compare /, 'compare needs two repos, so it must not appear with one');
+  assert.doesNotMatch(html, /maintainer-kit deps /, 'deps takes no positional arguments');
+  assert.ok(html.includes('maintainer-kit health octo/demo'), 'health command still listed');
 });

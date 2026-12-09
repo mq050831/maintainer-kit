@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { DEFAULT_CONCURRENCY, GitHub, mapWithConcurrency, parseRepoSlug, resolveToken } from './github.js';
+import { DEFAULT_CONCURRENCY, GitHub, isRateLimitError, mapWithConcurrency, parseRepoSlug, resolveToken } from './github.js';
 
 const FAKE_TOKEN = 'tok_test_12345';
 
@@ -1006,4 +1006,139 @@ test('getRepo returns repo metadata for dashboard headers', async () => {
     default_branch: 'main',
     open_issues_count: 7,
   });
+});
+
+// ---------------------------------------------------------------------------
+// Non-JSON success responses and unreachable API
+// ---------------------------------------------------------------------------
+
+test('a 200 with an HTML body rejects with a clear error naming the path (GET)', async () => {
+  stubFetch(() => new Response('<html><body>error page</body></html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  const gh = new GitHub();
+  await assert.rejects(
+    () => gh.get('/repos/o/r'),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      assert.match(
+        msg,
+        /GitHub API returned a non-JSON response for \/repos\/o\/r \(status 200, content-type text\/html\)/,
+      );
+      assert.match(msg, /error page/);
+      assert.doesNotMatch(msg, /Unexpected token/, 'no bare SyntaxError leaks through');
+      return true;
+    },
+  );
+});
+
+test('a 200 with an empty body rejects with a clear error without a content-type', async () => {
+  stubFetch(() => new Response('', { status: 200 }));
+  const gh = new GitHub();
+  await assert.rejects(
+    () => gh.get('/repos/o/r'),
+    /GitHub API returned a non-JSON response for \/repos\/o\/r \(status 200/,
+  );
+});
+
+test('a 200 with an HTML body rejects the same way for PATCH and POST', async () => {
+  stubFetch(() => new Response('<html>proxy error</html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  const gh = new GitHub();
+  await assert.rejects(
+    () => gh.patch('/repos/o/r/issues/1', { labels: ['bug'] }),
+    /GitHub API returned a non-JSON response for \/repos\/o\/r\/issues\/1 \(status 200/,
+  );
+  await assert.rejects(
+    () => gh.post('/repos/o/r/releases', { tag_name: 'v0.2.0' }),
+    /GitHub API returned a non-JSON response for \/repos\/o\/r\/releases \(status 200/,
+  );
+});
+
+test('an unreachable API rejects with the path and a hint, keeping the cause', async () => {
+  const { baseUrl, close } = await startDelayedServer(0);
+  await close(); // nothing listens any more: connecting is refused
+  const gh = new GitHub(undefined, { baseUrl, timeoutMs: 5000 });
+  await assert.rejects(
+    () => gh.get('/repos/o/r'),
+    (err: unknown) => {
+      const msg = (err as Error).message;
+      assert.match(msg, /GitHub API request failed for \/repos\/o\/r: /);
+      assert.match(msg, /Check your network connection and that the GitHub API is reachable/);
+      assert.doesNotMatch(msg, /^fetch failed$/, 'no bare fetch failed leaks through');
+      assert.ok((err as Error).cause instanceof Error, 'original error kept as cause');
+      return true;
+    },
+  );
+});
+
+test('a wrapped fetch failure with a token set never includes the token', async () => {
+  const { baseUrl, close } = await startDelayedServer(0);
+  await close();
+  const gh = new GitHub(FAKE_TOKEN, { baseUrl, timeoutMs: 5000 });
+  await assert.rejects(
+    () => gh.get('/repos/o/r'),
+    (err: unknown) => {
+      assert.ok(!(err as Error).message.includes(FAKE_TOKEN), 'error leaked the token');
+      assert.match((err as Error).message, /GitHub API request failed for \/repos\/o\/r/);
+      return true;
+    },
+  );
+});
+
+test('a stubbed fetch throw is wrapped with the path', async () => {
+  stubFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  const gh = new GitHub();
+  await assert.rejects(
+    () => gh.get('/repos/o/r'),
+    /GitHub API request failed for \/repos\/o\/r: fetch failed/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Cache keyed by base URL as well as token
+// ---------------------------------------------------------------------------
+
+test('cache is keyed by base URL: a second host never serves the first host entry', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cache-baseurl-'));
+  const savedDir = process.env.MAINTAINER_KIT_CACHE_DIR;
+  process.env.MAINTAINER_KIT_CACHE_DIR = dir;
+  const a = await startDelayedServer(0, { from: 'server-a' });
+  const b = await startDelayedServer(0, { from: 'server-b' });
+  try {
+    const ghA = new GitHub(undefined, { baseUrl: a.baseUrl });
+    const ghB = new GitHub(undefined, { baseUrl: b.baseUrl });
+    assert.deepEqual(await ghA.get('/repos/o/r'), { from: 'server-a' });
+    assert.deepEqual(await ghB.get('/repos/o/r'), { from: 'server-b' });
+    // Each host still reuses its own entry.
+    assert.deepEqual(await ghA.get('/repos/o/r'), { from: 'server-a' });
+    assert.deepEqual(await ghB.get('/repos/o/r'), { from: 'server-b' });
+  } finally {
+    await a.close();
+    await b.close();
+    if (savedDir === undefined) delete process.env.MAINTAINER_KIT_CACHE_DIR;
+    else process.env.MAINTAINER_KIT_CACHE_DIR = savedDir;
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// isRateLimitError
+// ---------------------------------------------------------------------------
+
+test('isRateLimitError recognises only rate-limit errors', () => {
+  assert.equal(isRateLimitError(new Error('GitHub API rate limit hit (403) for /x.')), true);
+  assert.equal(isRateLimitError(new Error('GitHub API rate limit hit (429) for /x.')), true);
+  assert.equal(isRateLimitError(new Error('GitHub API 403 for /x: Forbidden')), false);
+  assert.equal(isRateLimitError(new Error('GitHub API request failed for /x: fetch failed.')), false);
+  assert.equal(isRateLimitError(new TypeError('fetch failed')), false);
+  assert.equal(isRateLimitError('GitHub API rate limit hit (403)'), false, 'a string is not an error');
+  assert.equal(isRateLimitError(null), false);
+  assert.equal(isRateLimitError(undefined), false);
 });

@@ -41,7 +41,7 @@ function runCli(
 test('--help exits 0 and lists all commands', () => {
   const r = runCli(['--help']);
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'trends', 'compare', 'demo', 'motivate']) {
+  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'trends', 'compare', 'response-time', 'codeowners', 'release-ready', 'demo', 'motivate']) {
     assert.ok(r.stdout.includes(cmd), `--help should list ${cmd}`);
   }
   assert.match(r.stdout, /--token/);
@@ -95,6 +95,12 @@ test('missing required args fail with a clear message, before any network use', 
     [['compare'], /compare needs two repos/],
     [['compare', 'owner/repo'], /compare needs two repos/],
     [['compare', 'owner/repo', 'owner/other', 'extra'], /compare takes exactly two/],
+    [['response-time'], /response-time needs <owner\/repo>/],
+    [['response-time', 'owner/repo', 'extra'], /response-time takes exactly <owner\/repo>/],
+    [['codeowners'], /codeowners needs <owner\/repo>/],
+    [['codeowners', 'owner/repo', 'extra'], /codeowners takes exactly <owner\/repo>/],
+    [['release-ready'], /release-ready needs <owner\/repo>/],
+    [['release-ready', 'owner/repo', 'extra'], /release-ready takes exactly <owner\/repo>/],
   ];
   for (const [args, pattern] of cases) {
     const r = runCli(args);
@@ -139,6 +145,14 @@ test('an invalid --weeks value fails with a clear message', () => {
   const tooBig = runCli(['trends', 'owner/repo', '--weeks', '53']);
   assert.notEqual(tooBig.status, 0);
   assert.match(tooBig.stderr, /Invalid value for --weeks: "53". Expected 1-52/);
+});
+
+test('invalid --days and --sla-hours values fail with a clear message', () => {
+  for (const [flag, value] of [['--days', 'abc'], ['--days', '0'], ['--sla-hours', 'abc'], ['--sla-hours', '0']] as const) {
+    const r = runCli(['response-time', 'owner/repo', flag, value]);
+    assert.notEqual(r.status, 0, `${flag} ${value} should fail`);
+    assert.match(r.stderr, new RegExp(`Invalid value for ${flag}`), `${flag} ${value}`);
+  }
 });
 
 test('invalid PR number fails with a clear message', () => {
@@ -192,6 +206,16 @@ test('an invalid --days value fails with a clear message', () => {
     assert.notEqual(r.status, 0, `--days-issue ${value} should fail`);
     assert.match(r.stderr, new RegExp(`Invalid value for --days-issue: "${value.replace('.', '\\.')}"`), value);
   }
+});
+
+test('an invalid --seed value fails with a clear message', () => {
+  for (const value of ['abc', '-1', '1.5']) {
+    const r = runCli(['motivate', '--seed', value]);
+    assert.notEqual(r.status, 0, `--seed ${value} should fail`);
+    assert.match(r.stderr, new RegExp(`Invalid value for --seed: "${value.replace('.', '\\.')}"`), value);
+  }
+  const ok = runCli(['motivate', '--seed', '0']);
+  assert.equal(ok.status, 0, ok.stderr);
 });
 
 test('triage --apply without a token fails fast, before any API work', () => {
@@ -359,6 +383,7 @@ test('audit warns instead of silently reporting zero when the registry is unreac
     });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /registry unreachable/);
+    assert.doesNotMatch(r.stdout, /Clean: no vulnerabilities/, 'a failed audit must not claim to be clean');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -502,6 +527,12 @@ test('motivate exits 0 with one line; --seed is deterministic', () => {
   assert.ok(b.stdout.trim().length > 10);
 });
 
+test('motivate --seed rejects a non-numeric value instead of silently using seed 0', () => {
+  const r = runCli(['motivate', '--seed', 'abc']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Invalid value for --seed: "abc"/);
+});
+
 test('demo runs offline: bare demo prints help, subcommands render fixture output', () => {
   const help = runCli(['demo']);
   assert.equal(help.status, 0, help.stderr);
@@ -524,6 +555,27 @@ test('demo runs offline: bare demo prints help, subcommands render fixture outpu
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.match(r.stdout, pattern, args.join(' '));
   }
+});
+
+test('demo --json matches the live commands JSON shape', () => {
+  for (const [args, keys] of [
+    [['demo', 'contributors', '--json'], ['repo', 'since', 'window', 'contributors']],
+    [['demo', 'achievements', '--json'], ['repo', 'since', 'achievements']],
+    [['demo', 'leaderboard', '--json'], ['repo', 'since', 'window', 'leaderboard']],
+  ] as const) {
+    const r = runCli([...args]);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    const parsed = JSON.parse(r.stdout) as Record<string, unknown>;
+    for (const key of keys) assert.ok(key in parsed, `${args.join(' ')} JSON is missing ${key}`);
+  }
+});
+
+test('demo triage --json carries closedAsDuplicate like the live command', () => {
+  const r = runCli(['demo', 'triage', '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  const parsed = JSON.parse(r.stdout) as { results: Record<string, unknown>[] };
+  assert.ok(parsed.results.length > 0);
+  for (const item of parsed.results) assert.ok('closedAsDuplicate' in item);
 });
 
 test('demo dashboard --out writes a self-contained HTML file', () => {

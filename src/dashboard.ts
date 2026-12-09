@@ -103,6 +103,10 @@ export interface DashboardData {
    *  checkout (e.g. `dashboard --audit`); a remote repo has no audit. */
   audit?: AuditSummary;
   outdated?: OutdatedSummary;
+  /** Warnings from the local audit (e.g. the npm registry was
+   *  unreachable, so the audit counts are incomplete). Rendered in the
+   *  audit card and suppresses its "Clean" line. */
+  auditWarnings?: string[];
   /** Merged-PR counts per login, tallied from the full merged-PR list
    *  (not just the 10 shown). Used for contributor sorting and scoring. */
   prCounts?: Record<string, number>;
@@ -515,7 +519,9 @@ function prsSection(assetsDir: string, prs: GhPull[]): string {
         // The list-PRs endpoint does not return diff stats, so mergedPulls
       // PRs may carry no additions/deletions — show a dash, never
       // "+undefined/−undefined".
-      `<tr><td>#${pr.number}</td><td>${escapeHtml(pr.title)}</td><td>${escapeHtml(pr.user.login)}</td><td>${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</td><td>${typeof pr.additions !== 'number' || typeof pr.deletions !== 'number' ? '—' : `+${pr.additions}/−${pr.deletions}`}</td></tr>`,
+        // pr.user is null for deleted/ghost accounts; never crash on it
+        // (same fallback as release-notes).
+      `<tr><td>#${pr.number}</td><td>${escapeHtml(pr.title)}</td><td>${escapeHtml(pr.user?.login ?? 'ghost')}</td><td>${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</td><td>${typeof pr.additions !== 'number' || typeof pr.deletions !== 'number' ? '—' : `+${pr.additions}/−${pr.deletions}`}</td></tr>`,
     )
     .join('\n');
   return `<section class="card" id="card-prs">
@@ -530,10 +536,16 @@ function prsSection(assetsDir: string, prs: GhPull[]): string {
   </section>`;
 }
 
-function auditSection(assetsDir: string, audit: AuditSummary, outdated: OutdatedSummary): string {
+function auditSection(assetsDir: string, audit: AuditSummary, outdated: OutdatedSummary, warnings: string[] = []): string {
   const tone = vulnTone(audit);
   const counts = `<p>Vulnerabilities: <strong>${audit.total}</strong> total (critical ${audit.critical}, high ${audit.high}, moderate ${audit.moderate}, low ${audit.low}${audit.info > 0 ? `, info ${audit.info}` : ''}).</p>
     <p>Outdated packages: <strong>${outdated.count}</strong> (${outdated.major.length} major, ${outdated.minor.length} minor).</p>`;
+  // Incomplete data is never "Clean": a registry outage leaves the
+  // counts at zero, so the warning must be shown and the clean line
+  // suppressed (same rule as auditToMarkdown).
+  const warningBlock = warnings.length > 0
+    ? warnings.map((w) => `<p class="callout warn">${escapeHtml(w)}</p>`).join('\n    ')
+    : '';
   const vulnList = audit.top.length === 0
     ? emptyState(assetsDir, 'dashboard', 'Dependency audit', 'No vulnerabilities found.')
     : `<h3>Top vulnerabilities</h3>
@@ -553,7 +565,8 @@ function auditSection(assetsDir: string, audit: AuditSummary, outdated: Outdated
   return `<section class="card" id="card-audit">
     ${cardHead(assetsDir, 'audit', 'dashboard', 'Dependency audit')}
     <div class="card-body">
-    <p class="callout ${tone}">${audit.total === 0 && outdated.count === 0 ? 'Clean: no vulnerabilities and no outdated packages.' : 'See counts below.'}</p>
+    ${warningBlock}
+    <p class="callout ${tone}">${audit.total === 0 && outdated.count === 0 && warnings.length === 0 ? 'Clean: no vulnerabilities and no outdated packages.' : 'See counts below.'}</p>
     ${counts}
     ${vulnList}
     ${majorList}
@@ -590,8 +603,6 @@ function quickActionsSection(assetsDir: string, fullName: string): string {
     `maintainer-kit contributors ${slug}`,
     `maintainer-kit review-queue ${slug}`,
     `maintainer-kit trends ${slug}`,
-    `maintainer-kit compare ${slug}`,
-    `maintainer-kit deps ${slug}`,
     `maintainer-kit insights ${slug}`,
     `maintainer-kit dashboard ${slug} --out dashboard.html`,
   ];
@@ -614,7 +625,7 @@ function activitySection(assetsDir: string, prs: GhPull[], reviewers: ReviewerSu
     : `<table>
       <colgroup><col style="width:13%"><col style="width:67%"><col style="width:20%"></colgroup>
       <thead><tr><th>Date</th><th>PR</th><th>Author</th></tr></thead>
-      <tbody>${merged.map((pr) => `<tr><td>${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</td><td>#${pr.number} ${escapeHtml(pr.title)}</td><td>${escapeHtml(pr.user.login)}</td></tr>`).join('\n')}</tbody>
+      <tbody>${merged.map((pr) => `<tr><td>${escapeHtml((pr.merged_at ?? '').slice(0, 10))}</td><td>#${pr.number} ${escapeHtml(pr.title)}</td><td>${escapeHtml(pr.user?.login ?? 'ghost')}</td></tr>`).join('\n')}</tbody>
     </table>`;
   const reviewerList = (reviewers ?? []).slice(0, 10);
   const reviewersBody = reviewerList.length === 0
@@ -1135,7 +1146,7 @@ export function renderDashboard(data: DashboardData, opts: DashboardOptions = {}
     },
     staleTotals: { issues: data.stale.issues.length, prs: data.stale.prs.length },
     contributors: rows,
-    recentMergedPRs: data.recentMergedPRs.map((pr) => ({ number: pr.number, title: pr.title, login: pr.user.login, mergedAt: pr.merged_at })),
+    recentMergedPRs: data.recentMergedPRs.map((pr) => ({ number: pr.number, title: pr.title, login: pr.user?.login ?? 'ghost', mergedAt: pr.merged_at })),
     reviewers: data.reviewers ?? [],
     labels: data.labels ?? [],
     achievements: (data.achievements ?? []).map((c) => ({ login: c.login, badges: c.achievements.map((a) => a.name) })),
@@ -1181,7 +1192,7 @@ ${tab('activity', 'activity', 'Activity', false)}
 <div class="panel active" id="panel-overview" role="tabpanel">
 ${healthSection(assetsDir, data.health)}
 ${trendsSection(assetsDir, data.trends)}
-${data.audit && data.outdated ? auditSection(assetsDir, data.audit, data.outdated) : ''}
+${data.audit && data.outdated ? auditSection(assetsDir, data.audit, data.outdated, data.auditWarnings ?? []) : ''}
 ${achievementsSection(assetsDir, data.achievements)}
 ${quickActionsSection(assetsDir, repo.fullName)}
 </div>

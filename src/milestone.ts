@@ -3,6 +3,8 @@
 // the milestones endpoint does not return — the CLI counts them from
 // the issues list when it wants PRs included).
 
+import { plural } from './format.js';
+
 export interface MilestoneInput {
   title: string;
   dueOn: string | null;
@@ -58,14 +60,15 @@ export function summarizeMilestone(m: MilestoneInput, now: Date = new Date()): M
 export function milestoneToMarkdown(report: MilestoneReport): string {
   const filled = Math.round(report.percentComplete / 10);
   const bar = `${'█'.repeat(filled)}${'░'.repeat(10 - filled)}`;
+  const days = Math.abs(report.daysToDue ?? 0);
   const dueLine =
     report.dueStatus === 'no-due-date'
       ? 'No due date.'
       : report.dueStatus === 'overdue'
-        ? `Overdue by ${Math.abs(report.daysToDue ?? 0)} day(s).`
+        ? `Overdue by ${days} ${plural(days, 'day')}.`
         : report.dueStatus === 'due-soon'
-          ? `Due in ${report.daysToDue} day(s). Due soon.`
-          : `Due in ${report.daysToDue} day(s). On track.`;
+          ? `Due in ${days} ${plural(days, 'day')}. Due soon.`
+          : `Due in ${days} ${plural(days, 'day')}. On track.`;
   const lines = [
     `# Milestone: ${report.title}`,
     ``,

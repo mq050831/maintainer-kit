@@ -277,7 +277,7 @@ export function demoData(): DemoData {
         url: 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm',
         range: '<4.17.21',
         fixAvailable: { name: 'lodash', version: '4.17.21', isSemVerMajor: false },
-        fixSuggestion: 'Upgrade lodash to 4.17.21.',
+        fixSuggestion: 'update lodash to >=4.17.21',
       },
       {
         name: 'minimist',
@@ -286,7 +286,7 @@ export function demoData(): DemoData {
         url: 'https://github.com/advisories/GHSA-xvch-5gv4-984h',
         range: '<1.2.6',
         fixAvailable: { name: 'minimist', version: '1.2.6', isSemVerMajor: false },
-        fixSuggestion: 'Upgrade minimist to 1.2.6.',
+        fixSuggestion: 'update minimist to >=1.2.6',
       },
       {
         name: 'debug',

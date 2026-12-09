@@ -11,6 +11,7 @@
 
 import type { GhFile, GhPull } from './github.js';
 import { DEFAULT_CONFIG, mergeConfig, type MaintainerKitConfig } from './config.js';
+import { plural } from './format.js';
 
 export type RiskLevel = 'low' | 'medium' | 'high';
 
@@ -366,7 +367,7 @@ export function summarizePull(
     risks.push({
       area: 'breaking-change',
       level: 'high',
-      detail: `${breakingChanges.length} breaking change(s): ${breakingChanges.slice(0, 3).map((b) => b.detail).join('; ')}`,
+      detail: `${breakingChanges.length} breaking ${plural(breakingChanges.length, 'change')}: ${breakingChanges.slice(0, 3).map((b) => b.detail).join('; ')}`,
     });
   }
 
@@ -388,7 +389,7 @@ export function summarizePull(
   const verdictReasons: string[] = [];
   if (risk === 'high') {
     const highAreas = risks.filter((r) => r.level === 'high').map((r) => r.area);
-    verdictReasons.push(`high-risk area(s): ${highAreas.join(', ')}`);
+    verdictReasons.push(`high-risk ${plural(highAreas.length, 'area')}: ${highAreas.join(', ')}`);
   }
   if (breakingChanges.length > 0 && testGap) {
     verdictReasons.push('breaking change without test coverage');
@@ -403,7 +404,7 @@ export function summarizePull(
     `PR #${pr.number} "${pr.title}" by @${pr.user?.login ?? 'ghost'}: ${files.length} files, +${pr.additions}/-${pr.deletions}.`,
     `Overall risk: ${risk}.`,
     risks.length > 0 ? `Watch: ${risks.map((r) => r.area).join(', ')}.` : 'No risk areas flagged.',
-    breakingChanges.length > 0 ? `${breakingChanges.length} breaking change(s) detected.` : '',
+    breakingChanges.length > 0 ? `${breakingChanges.length} breaking ${plural(breakingChanges.length, 'change')} detected.` : '',
     testGaps.length > 0 ? `Missing tests for: ${testGaps.slice(0, 3).join(', ')}.` : '',
     `Verdict: ${verdict}${verdictReasons.length > 0 ? ` (${verdictReasons.join('; ')})` : ''}.`,
     suggestedReviewers.length > 0
@@ -434,7 +435,7 @@ export function summarizePull(
 
 export function reviewToMarkdown(r: PrReview): string {
   const lines = [
-    `## Maintainer review: PR #${r.number}: ${r.title}`,
+    `# Maintainer review: PR #${r.number}: ${r.title}`,
     ``,
     `- Author: @${r.author}`,
     `- Change: ${r.files} files, +${r.additions}/-${r.deletions}`,

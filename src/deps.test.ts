@@ -272,10 +272,28 @@ test('depsToMarkdown renders the outdated table and the clean line', async () =>
       }),
     });
     const md = depsToMarkdown(report);
-    assert.match(md, /## Dependency freshness: /);
+    assert.match(md, /# Dependency freshness: /);
     assert.match(md, /Freshness score: 60\/100/);
     assert.match(md, /\| \*\*alpha\*\* \| 1\.0\.0 \| 1\.0\.0 \| 2\.0\.0 \| major \|/);
     assert.doesNotMatch(md, /All direct dependencies are up to date/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a dependency newer than the registry latest is up to date, not outdated', async () => {
+  const dir = makeProject({
+    'package.json': JSON.stringify({ name: 't', version: '1.0.0', dependencies: { ahead: '^1.0.0' } }),
+    'package-lock.json': JSON.stringify({ packages: { '': {}, 'node_modules/ahead': { version: '2.0.0' } } }),
+  });
+  try {
+    const report = await auditDeps(dir, {
+      fetchPackument: stubRegistry({ ahead: { versions: ['1.0.0', '1.9.0'], latest: '1.9.0' } }),
+    });
+    assert.equal(report.dependencies[0].status, 'up-to-date', 'installed 2.0.0 is ahead of latest 1.9.0');
+    assert.equal(report.upToDate, 1);
+    assert.equal(report.major, 0);
+    assert.doesNotMatch(depsToMarkdown(report), /Outdated dependencies/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

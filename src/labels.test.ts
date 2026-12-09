@@ -162,12 +162,14 @@ test('markdown shows a table, counts, and a dry-run note by default', () => {
   assert.match(md, /--apply/);
 });
 
-test('markdown without dry-run omits the dry-run note', () => {
+test('markdown without dry-run omits the dry-run note and states what was applied', () => {
   const md = labelSyncToMarkdown(
     [{ action: 'create', name: 'bug', color: 'd73a4a', reason: "Label 'bug' does not exist yet." }],
     false,
   );
   assert.doesNotMatch(md, /Dry run/);
+  assert.match(md, /Created: 1/);
+  assert.match(md, /Updated: 0/);
   assert.match(md, /\| create \| `bug` \| `#d73a4a` \|/);
 });
 

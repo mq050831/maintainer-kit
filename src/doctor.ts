@@ -190,9 +190,9 @@ export async function runDoctorChecks(deps: DoctorDeps = {}): Promise<DoctorRepo
 }
 
 const STATUS_ICON: Record<DoctorStatus, string> = {
-  pass: '✅',
-  warn: '⚠️',
-  fail: '❌',
+  pass: '[PASS]',
+  warn: '[WARN]',
+  fail: '[FAIL]',
 };
 
 export function doctorToMarkdown(report: DoctorReport): string {

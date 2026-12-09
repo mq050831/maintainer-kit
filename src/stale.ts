@@ -2,6 +2,8 @@
 // The stale command (wired in cli.ts) feeds this with GitHub.openIssues
 // results plus GitHub.openPulls results (both capped at 1000 items).
 
+import { formatCount } from './format.js';
+
 export interface StaleCandidate {
   number: number;
   title: string;
@@ -52,7 +54,7 @@ export function findStale(
 }
 
 function section(title: string, items: StaleItem[], days: number): string[] {
-  const lines = [`## ${title} (${items.length})`, ``];
+  const lines = [`## ${title} (${formatCount(items.length)})`, ``];
   if (items.length === 0) {
     lines.push(`No items stale for ${days}+ days.`, ``);
     return lines;
@@ -65,12 +67,12 @@ function section(title: string, items: StaleItem[], days: number): string[] {
   return lines;
 }
 
-export function staleToMarkdown(report: StaleReport): string {
+export function staleToMarkdown(report: StaleReport, slug?: string): string {
   const lines = [
-    `# Stale report`,
+    `# Stale report${slug ? `: ${slug}` : ''}`,
     ``,
-    `- Stale issues: ${report.issues.length} (threshold: ${report.daysIssue} days)`,
-    `- Stale PRs: ${report.prs.length} (threshold: ${report.daysPR} days)`,
+    `- Stale issues: ${formatCount(report.issues.length)} (threshold: ${report.daysIssue} days)`,
+    `- Stale PRs: ${formatCount(report.prs.length)} (threshold: ${report.daysPR} days)`,
     ``,
     ...section('Stale issues', report.issues, report.daysIssue),
     ...section('Stale pull requests', report.prs, report.daysPR),

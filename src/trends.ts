@@ -9,6 +9,7 @@
 
 import { GitHub } from './github.js';
 import type { GhCommit, GhIssue } from './github.js';
+import { formatCount } from './format.js';
 
 export const DEFAULT_WEEKS = 8;
 export const MAX_WEEKS = 52;
@@ -101,9 +102,9 @@ export function renderBar(value: number, max: number, width: number = BAR_WIDTH)
 function section(title: string, total: number, weeks: number, values: number[], labels: string[]): string[] {
   const max = Math.max(...values, 0);
   const avg = weeks > 0 ? (total / weeks).toFixed(1) : '0.0';
-  const lines = [`## ${title} (total ${total}, avg ${avg}/week)`, ``];
+  const lines = [`## ${title} (total ${formatCount(total)}, avg ${avg}/week)`, ``];
   values.forEach((v, i) => {
-    lines.push(`${labels[i]}  ${renderBar(v, max).padEnd(BAR_WIDTH)} ${v}`);
+    lines.push(`${labels[i]}  ${renderBar(v, max).padEnd(BAR_WIDTH)} ${formatCount(v)}`);
   });
   lines.push(``);
   return lines;

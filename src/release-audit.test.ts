@@ -296,6 +296,17 @@ test('outdated parser separates major from minor', () => {
   assert.equal(s.minor.length, 1);
 });
 
+test('auditToMarkdown lists minor updates, not just major ones', () => {
+  const md = auditToMarkdown('.', parseAudit({}), parseOutdated({
+    typescript: { current: '5.6.2', wanted: '5.6.3', latest: '5.7.2' },
+    undici: { current: '5.28.0', wanted: '5.28.4', latest: '6.19.0' },
+  }));
+  assert.match(md, /### Major updates available/);
+  assert.match(md, /undici.*5\.28\.0 to 6\.19\.0/);
+  assert.match(md, /### Minor updates available/);
+  assert.match(md, /typescript.*5\.6\.2 to 5\.7\.2/);
+});
+
 test('scoped conventional-commit bang markers are breaking changes', () => {
   assert.equal(isBreakingChange(pr(1, 'feat(api)!: drop the v1 endpoint', ['enhancement'])), true);
   assert.equal(isBreakingChange(pr(2, 'fix(core)!: change error shape', ['bug'])), true);
@@ -377,4 +388,13 @@ test('license scan follows symlinked package dirs (pnpm layout)', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('audit markdown does not claim Clean when the registry was unreachable', () => {
+  const warnings = [
+    'npm audit produced no result (registry unreachable?). Vulnerability counts are incomplete, not necessarily zero.',
+  ];
+  const md = auditToMarkdown('dir', parseAudit(null), parseOutdated(null), undefined, warnings);
+  assert.match(md, /registry unreachable/);
+  assert.doesNotMatch(md, /Clean: no vulnerabilities/, 'zero counts from a failed audit are not a clean audit');
 });

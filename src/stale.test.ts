@@ -72,3 +72,18 @@ test('staleToMarkdown handles empty sections', () => {
   assert.match(md, /No items stale for 30\+ days/);
   assert.match(md, /No items stale for 14\+ days/);
 });
+
+test('staleToMarkdown names the repo in the heading when given a slug', () => {
+  const md = staleToMarkdown({ issues: [], prs: [], daysIssue: 30, daysPR: 14 }, 'octo/demo');
+  assert.match(md, /^# Stale report: octo\/demo/m);
+});
+
+test('staleToMarkdown separates thousands in counts', () => {
+  const md = staleToMarkdown({
+    issues: Array.from({ length: 1200 }, (_, i) => ({ number: i + 1, title: `Issue ${i + 1}`, daysStale: 90 })),
+    prs: [],
+    daysIssue: 30,
+    daysPR: 14,
+  });
+  assert.match(md, /Stale issues: 1,200 \(threshold: 30 days\)/);
+});

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // maintainer-kit CLI — one tool for the jobs a maintainer repeats:
 //   pr-review     <owner/repo> <pr-number> [--comment]  review summary from a PR diff
-//   triage        <owner/repo> [--apply] [--close-duplicates]  label + prioritize open issues
+//   triage        <owner/repo> [--apply] [--dry-run] [--close-duplicates]  label + prioritize open issues
 //   release-notes <owner/repo> [--since tag] [--version vX.Y.Z] [--changelog] [--write CHANGELOG.md]
 //   audit         [--dir path]               npm audit + outdated + licenses
 //   deps          [--dir path]               dependency freshness + score
 //   insights      <owner/repo> [--since date]  bus factor, concentration, maintainer risk
-//   stale         <owner/repo> [--close] [--apply]  find untouched issues and PRs
+//   stale         <owner/repo> [--days-issue n] [--days-pr n] [--close] [--apply]  find untouched issues and PRs
 //   contributors  <owner/repo> [--since date]  contributor activity summary
 //   health        <owner/repo>               repo health scorecard (0-100)
 //   first-issue   <owner/repo> [--limit n]   most approachable issues for newcomers
@@ -15,13 +15,16 @@
 //   weekly        <owner/repo>               combined health + stale + contributors digest
 //   release       <owner/repo> [--since tag] [--version vX.Y.Z] [--dry-run] [--apply]  create a GitHub release from generated notes
 //   dashboard     <owner/repo> [--out file] [--audit]  static HTML dashboard (health, stale, contributors, PRs)
-//   review-queue  <owner/repo>               open PRs ranked by review urgency
+//   review-queue  <owner/repo> [--limit n]  open PRs ranked by review urgency
 //   milestone     <owner/repo> [--milestone title]  progress of open milestones
-//   labels [sync] <owner/repo> [--apply]     sync .maintainerkit.json labels to the repo
+//   labels [sync] <owner/repo> [--apply] [--dry-run]  sync .maintainerkit.json labels to the repo
 //   achievements  <owner/repo> [--since date]  earned contributor badges
 //   leaderboard   <owner/repo> [--since date] [--season n]  ranked contributor board
 //   trends        <owner/repo> [--weeks n]  activity per week (commits, PRs, issues)
 //   compare       <owner/repo> <owner/repo>  side-by-side health comparison
+//   response-time <owner/repo> [--days n] [--sla-hours n] [--limit n]  first-response SLA tracking
+//   codeowners    <owner/repo> [--limit n]  CODEOWNERS coverage of open PRs
+//   release-ready <owner/repo> [--version vX.Y.Z]  release readiness checklist
 //   demo [command]                          offline demo of the read-only commands (no network/token)
 //   motivate [--seed n]                     a random encouragement line for maintainers
 //   --version                                print the version and today's maintainer tip
@@ -42,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { GitHub, mapWithConcurrency, parseRepoSlug, resolveToken } from './github.js';
 import { DEFAULT_CONFIG, loadConfig } from './config.js';
 import { reviewToMarkdown, summarizePull } from './pr-review.js';
-import { findDuplicates, triageIssue, triageToMarkdown } from './triage.js';
+import { findDuplicates, labelsForTriage, triageBlock, triageIssue } from './triage.js';
 import { groupPulls, notesToChangelog, notesToMarkdown, previousContributorsFromCommits } from './release-notes.js';
 import { auditDirectory, auditToMarkdown } from './audit.js';
 import { findStale, staleToMarkdown } from './stale.js';
@@ -69,6 +72,9 @@ import { compareRepos, compareToMarkdown } from './compare.js';
 import { randomMotivation, tipForDay } from './motivate.js';
 import { auditDeps, depsToMarkdown } from './deps.js';
 import { analyzeInsights, insightsToMarkdown } from './insights.js';
+import { analyzeResponseTime, fetchResponseTime, responseTimeToMarkdown, DEFAULT_RESPONSE_LIMIT, DEFAULT_RESPONSE_WINDOW_DAYS, DEFAULT_SLA_HOURS } from './response-time.js';
+import { fetchCodeownersCoverage, codeownersToMarkdown, DEFAULT_CODEOWNERS_LIMIT } from './codeowners.js';
+import { fetchReleaseReady, releaseReadyToMarkdown } from './release-ready.js';
 
 const USAGE = `maintainer-kit: maintainer automation for open-source projects
 
@@ -96,6 +102,9 @@ Usage:
   maintainer-kit leaderboard <owner/repo> [--since <ISO date>] [--season <days>] [--json]
   maintainer-kit trends <owner/repo> [--weeks <n>] [--json]
   maintainer-kit compare <owner/repo> <owner/repo> [--json]
+  maintainer-kit response-time <owner/repo> [--days <n>] [--sla-hours <n>] [--limit <n>] [--json]
+  maintainer-kit codeowners <owner/repo> [--limit <n>] [--json]
+  maintainer-kit release-ready <owner/repo> [--version <vX.Y.Z>] [--json]
   maintainer-kit demo [command] [--json]
   maintainer-kit motivate [--seed <n>] [--json]
   maintainer-kit --version
@@ -109,6 +118,8 @@ Options:
   --dry-run         triage/release/labels: show exactly what would change, without applying. Wins over --apply.
   --close-duplicates  triage: with --apply, close issues that duplicate an older one (score >= 0.8).
   --close           stale: close the stale issues/PRs (dry run by default; --apply closes them).
+  --days-issue <n>  stale: days without an update after which an open issue counts as stale.
+  --days-pr <n>     stale: days without an update after which an open pull request counts as stale.
   --comment         pr-review: post the review as a PR comment (needs a token).
   --changelog       release-notes: print Keep-a-Changelog output instead of notes.
   --write <file>    release-notes: prepend the changelog section to <file> (needs --version).
@@ -119,7 +130,9 @@ Options:
   --season <days>   leaderboard: rank activity from the last <days> days.
   --seed <n>        motivate: print a reproducible line for this seed instead of a random one.
   --weeks <n>       trends: weeks of history to show (default ${DEFAULT_WEEKS}, max ${MAX_WEEKS}).
-  --limit <n>       first-issue: show only the top <n>; review-queue: rank only the <n> oldest-waiting PRs (default 30).
+  --days <n>        response-time: only items created in the last <n> days (default ${DEFAULT_RESPONSE_WINDOW_DAYS}).
+  --sla-hours <n>   response-time: SLA target in hours (default ${DEFAULT_SLA_HOURS}).
+  --limit <n>       first-issue: show only the top <n>; review-queue: rank only the <n> oldest-waiting PRs (default 30); response-time/codeowners: sample only the <n> newest items / open PRs (default ${DEFAULT_RESPONSE_LIMIT} / ${DEFAULT_CODEOWNERS_LIMIT}).
 
 Environment:
   GITHUB_TOKEN / GH_TOKEN   GitHub token. Prefer this over --token: a flag value can show up in shell history and process listings.
@@ -150,6 +163,8 @@ interface Flags {
   season?: number;
   seed?: number;
   weeks?: number;
+  days?: number;
+  slaHours?: number;
 }
 
 /** Read the value after a value flag. Rejects a missing value and refuses
@@ -168,6 +183,16 @@ function flagDays(args: string[], i: number, flag: string): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 0) {
     throw new Error(`Invalid value for ${flag}: "${raw}". Expected a non-negative integer (number of days).`);
+  }
+  return n;
+}
+
+/** Read a non-negative integer after a flag such as --seed. */
+function flagNonNegativeInt(args: string[], i: number, flag: string): number {
+  const raw = flagValue(args, i, flag);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(`Invalid value for ${flag}: "${raw}". Expected a non-negative integer.`);
   }
   return n;
 }
@@ -205,8 +230,10 @@ function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
     else if (a === '--audit') flags.audit = true;
     else if (a === '--milestone') { flags.milestone = flagValue(args, i, '--milestone'); i += 1; }
     else if (a === '--season') { flags.season = flagPositiveInt(args, i, '--season'); i += 1; }
-    else if (a === '--seed') { flags.seed = Number(flagValue(args, i, '--seed')); i += 1; }
+    else if (a === '--seed') { flags.seed = flagNonNegativeInt(args, i, '--seed'); i += 1; }
     else if (a === '--weeks') { flags.weeks = flagPositiveInt(args, i, '--weeks'); i += 1; }
+    else if (a === '--days') { flags.days = flagPositiveInt(args, i, '--days'); i += 1; }
+    else if (a === '--sla-hours') { flags.slaHours = flagPositiveInt(args, i, '--sla-hours'); i += 1; }
     else if (a === '--days-issue') { flags.daysIssue = flagDays(args, i, '--days-issue'); i += 1; }
     else if (a === '--days-pr') { flags.daysPR = flagDays(args, i, '--days-pr'); i += 1; }
     else if (a.startsWith('--')) throw new Error(`Unknown flag: ${a}. Run maintainer-kit --help for the full list of commands and flags.`);
@@ -260,6 +287,13 @@ function out(flags: Flags, text: string, json: unknown): void {
   console.log(flags.json ? JSON.stringify(json, null, 2) : text);
 }
 
+/** Remove a trailing "Generated by maintainer-kit." footer line, for
+ *  outputs that join two rendered reports or append a line after one:
+ *  the joined output keeps exactly one footer, at the very end. */
+function stripFooter(md: string): string {
+  return md.replace(/\n> Generated by maintainer-kit\.$/, '');
+}
+
 function tokenFor(flags: Flags): string | undefined {
   return resolveToken(flags.token);
 }
@@ -288,7 +322,7 @@ async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
   const markdown = reviewToMarkdown(review);
   if (flags.comment) {
     const posted = await postReviewComment(gh, owner, repo, n, markdown, tokenFor(flags));
-    const text = `${markdown}\n\nPosted as a comment: ${posted.html_url}`;
+    const text = `${stripFooter(markdown)}\n\nPosted as a comment: ${posted.html_url}\n\n> Generated by maintainer-kit.`;
     out(flags, text, { ...review, commentUrl: posted.html_url });
     return;
   }
@@ -339,25 +373,23 @@ async function cmdTriage(rest: string[], flags: Flags): Promise<void> {
     results.push({ number: issue.number, title: issue.title, ...result, duplicates, closedAsDuplicate });
     if (willWrite) {
       await gh.patch(`/repos/${owner}/${repo}/issues/${issue.number}`, {
-        labels: [...new Set([...issue.labels.map((l) => l.name), ...result.labels, `priority:${result.priority}`])],
+        labels: labelsForTriage(issue.labels.map((l) => l.name), result),
       });
     }
   }
+  // One applied/dry-run line and one footer for the whole run, not one
+  // after every issue (triageToMarkdown renders a single issue block).
+  const mode = willWrite ? 'Applied.' : 'Dry run. Nothing changed. Add --apply to set the labels.';
   const text = results.length === 0
-    ? 'No open issues to triage.'
-    : results.map((r) => {
-      const base = triageToMarkdown({ number: r.number, title: r.title }, r);
-      const dup = r.duplicates.length > 0
-        ? `\nPossible duplicates: ${r.duplicates.map((d) => `#${d.number} “${d.title}” (${d.score})`).join('; ')}`
-        : '';
+    ? 'No open issues to triage.\n\n> Generated by maintainer-kit.'
+    : `${results.map((r) => {
       const dupAction = r.closedAsDuplicate
         ? `\nClosed as a duplicate of #${r.closedAsDuplicate.of} (score ${r.closedAsDuplicate.score}).`
         : (r.duplicates.some((d) => d.score >= 0.8 && d.number < r.number) && flags.closeDuplicates && !willWrite
           ? `\nWould close as a duplicate of #${r.duplicates.find((d) => d.score >= 0.8 && d.number < r.number)?.number} (dry run: add --apply to close).`
           : '');
-      const mode = willWrite ? '\nApplied.' : '\nDry run. Nothing changed. Add --apply to set the labels.';
-      return base + dup + dupAction + mode;
-    }).join('\n\n');
+      return triageBlock({ number: r.number, title: r.title }, r, r.duplicates, dupAction);
+    }).join('\n\n')}\n\n${mode}\n\n> Generated by maintainer-kit.`;
   // JSON mirrors the Markdown, including the duplicates, the changes, and
   // whether the labels were actually applied (the Markdown's Applied/Dry-run line).
   out(flags, text, { repo: `${owner}/${repo}`, applied: willWrite, results });
@@ -499,17 +531,17 @@ async function cmdStale(rest: string[], flags: Flags): Promise<void> {
     daysPR,
   };
   if (!flags.close) {
-    out(flags, staleToMarkdown(report), report);
+    out(flags, staleToMarkdown(report, `${owner}/${repo}`), report);
     return;
   }
   const plan = planStaleClose(report);
   if (!willWrite) {
-    const text = `${staleToMarkdown(report)}\n${staleCloseToMarkdown(plan, false)}`;
+    const text = `${stripFooter(staleToMarkdown(report, `${owner}/${repo}`))}\n\n${staleCloseToMarkdown(plan, false)}`;
     out(flags, text, { ...report, close: { applied: false, wouldClose: plan } });
     return;
   }
   const closed = await closeStaleItems(gh, owner, repo, plan, tokenFor(flags));
-  const text = `${staleToMarkdown(report)}\n${staleCloseToMarkdown(plan, true)}`;
+  const text = `${stripFooter(staleToMarkdown(report, `${owner}/${repo}`))}\n\n${staleCloseToMarkdown(plan, true)}`;
   out(flags, text, { ...report, close: { applied: true, closed } });
 }
 
@@ -526,7 +558,7 @@ async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
   const windowLabel = flags.since ? `since ${flags.since}` : 'all time (latest 300 commits)';
   // JSON mirrors the Markdown, including the window the summary covers
   // (the Markdown's "since …" / "all time" heading).
-  out(flags, contributorsToMarkdown(summary, windowLabel), {
+  out(flags, contributorsToMarkdown(summary, windowLabel, `${owner}/${repo}`), {
     repo: `${owner}/${repo}`,
     since: flags.since ?? null,
     window: windowLabel,
@@ -576,10 +608,9 @@ async function cmdFirstIssue(rest: string[], flags: Flags): Promise<void> {
   })));
   const limit = flags.limit ?? 10;
   const top = ranked.slice(0, limit);
-  const text = top.length === 0
-    ? 'No open issues to rank.'
-    : firstIssuesToMarkdown(top);
-  out(flags, text, { repo: `${owner}/${repo}`, limit, issues: top });
+  // firstIssuesToMarkdown carries the empty state ("No first-issue
+  // candidates found."), so the live command and demo agree on it.
+  out(flags, firstIssuesToMarkdown(top), { repo: `${owner}/${repo}`, limit, issues: top });
 }
 
 async function cmdDoctor(rest: string[], flags: Flags): Promise<void> {
@@ -780,9 +811,10 @@ async function cmdDashboard(rest: string[], flags: Flags): Promise<void> {
   };
   if (flags.audit) {
     const dir = resolve('.');
-    const { audit, outdated } = await auditDirectory(dir);
+    const { audit, outdated, warnings } = await auditDirectory(dir);
     data.audit = audit;
     data.outdated = outdated;
+    data.auditWarnings = warnings;
   }
   const html = renderDashboard(data);
   if (flags.out) {
@@ -838,10 +870,14 @@ async function cmdReviewQueue(rest: string[], flags: Flags): Promise<void> {
     };
   });
   const ranked = rankReviewQueue(inputs);
-  const text = ranked.length === 0
-    ? 'No open pull requests.'
-    : `${reviewQueueToMarkdown(ranked)}\n\nShowing the ${ranked.length} oldest-waiting open PRs (use --limit <n> to see more).`;
-  out(flags, text, { repo: `${owner}/${repo}`, limit, queue: ranked });
+  // reviewQueueToMarkdown carries the empty state, so the live command
+  // agrees with it. The "Showing ..." note only applies to a non-empty
+  // queue, and the --limit hint only when the queue may have been cut
+  // short by the limit (fewer PRs than the limit means there are no more).
+  const note = ranked.length === 0
+    ? undefined
+    : `Showing the ${ranked.length} oldest-waiting open PR${ranked.length === 1 ? '' : 's'}${ranked.length === limit ? ' (use --limit <n> to see more)' : ''}.`;
+  out(flags, reviewQueueToMarkdown(ranked, note), { repo: `${owner}/${repo}`, limit, queue: ranked });
 }
 
 async function cmdMilestone(rest: string[], flags: Flags): Promise<void> {
@@ -863,7 +899,7 @@ async function cmdMilestone(rest: string[], flags: Flags): Promise<void> {
     closedIssues: m.closed_issues,
   }));
   const text = reports.length === 0
-    ? 'No open milestones.'
+    ? 'No open milestones.\n\n> Generated by maintainer-kit.'
     : reports.map((r) => milestoneToMarkdown(r)).join('\n\n');
   out(flags, text, { repo: `${owner}/${repo}`, milestones: reports });
 }
@@ -973,8 +1009,41 @@ async function cmdCompare(rest: string[], flags: Flags): Promise<void> {
   const report = await compareRepos(gh, a, b, {
     daysIssue: config.staleDaysIssue ?? 30,
     daysPR: config.staleDaysPR ?? 14,
+    exemptLabels: config.staleExemptLabels ?? [],
   });
   out(flags, compareToMarkdown(report), report);
+}
+
+async function cmdResponseTime(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('response-time needs <owner/repo>. Usage: maintainer-kit response-time <owner/repo> [--days <n>] [--sla-hours <n>] [--limit <n>] [--json]');
+  if (rest.length > 1) throw new Error(`response-time takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit response-time <owner/repo> [--days <n>] [--sla-hours <n>] [--limit <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const windowDays = flags.days ?? DEFAULT_RESPONSE_WINDOW_DAYS;
+  const slaHours = flags.slaHours ?? DEFAULT_SLA_HOURS;
+  const limit = flags.limit ?? DEFAULT_RESPONSE_LIMIT;
+  const gh = new GitHub(tokenFor(flags));
+  const items = await fetchResponseTime(gh, owner, repo, { windowDays, limit });
+  const report = analyzeResponseTime(items, { repo: `${owner}/${repo}`, windowDays, slaHours });
+  out(flags, responseTimeToMarkdown(report), report);
+}
+
+async function cmdCodeowners(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('codeowners needs <owner/repo>. Usage: maintainer-kit codeowners <owner/repo> [--limit <n>] [--json]');
+  if (rest.length > 1) throw new Error(`codeowners takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit codeowners <owner/repo> [--limit <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const limit = flags.limit ?? DEFAULT_CODEOWNERS_LIMIT;
+  const gh = new GitHub(tokenFor(flags));
+  const report = await fetchCodeownersCoverage(gh, owner, repo, { limit });
+  out(flags, codeownersToMarkdown(report), report);
+}
+
+async function cmdReleaseReady(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('release-ready needs <owner/repo>. Usage: maintainer-kit release-ready <owner/repo> [--version <vX.Y.Z>] [--json]');
+  if (rest.length > 1) throw new Error(`release-ready takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit release-ready <owner/repo> [--version <vX.Y.Z>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const gh = new GitHub(tokenFor(flags));
+  const report = await fetchReleaseReady(gh, owner, repo, { version: flags.version });
+  out(flags, releaseReadyToMarkdown(report), report);
 }
 
 async function cmdMotivate(_rest: string[], flags: Flags): Promise<void> {
@@ -1002,7 +1071,7 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
   }
   if (sub === 'pr-review') {
     const n = subArgs.length > 0 ? Number(subArgs[0]) : DEMO_PR_NUMBER;
-    if (!Number.isInteger(n)) throw new Error(`Not a PR number: ${subArgs[0]}. Expected a positive integer.`);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${subArgs[0]}. Expected a positive integer.`);
     const pull = [...d.pulls, ...d.openPulls].find((p) => p.number === n);
     if (!pull) throw new Error(`No demo PR #${n}. Try ${DEMO_PR_NUMBER}.`);
     const files = d.prFiles[n] ?? [];
@@ -1015,9 +1084,15 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     const results = d.openIssues.map((issue) => {
       const result = triageIssue(issue.title, issue.body, config);
       const duplicates = findDuplicates(issue, d.openIssues.filter((o) => o.number !== issue.number));
-      return { number: issue.number, title: issue.title, ...result, duplicates };
+      // closedAsDuplicate: null keeps the demo JSON the same shape as
+      // the live command's (which always carries the key).
+      return { number: issue.number, title: issue.title, ...result, duplicates, closedAsDuplicate: null };
     });
-    const text = results.map((r) => triageToMarkdown({ number: r.number, title: r.title }, r)).join('\n\n');
+    // Same per-issue blocks as the live command (including the
+    // duplicates line), one footer for the whole run.
+    const text = results.length === 0
+      ? 'No open issues to triage.\n\n> Generated by maintainer-kit.'
+      : `${results.map((r) => triageBlock({ number: r.number, title: r.title }, r, r.duplicates)).join('\n\n')}\n\n> Generated by maintainer-kit.`;
     out(flags, text, { repo: d.repo, applied: false, results });
     return;
   }
@@ -1038,12 +1113,14 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
       daysIssue: config.staleDaysIssue ?? 30,
       daysPR: config.staleDaysPR ?? 14,
     };
-    out(flags, staleToMarkdown(report), report);
+    out(flags, staleToMarkdown(report, d.repo), report);
     return;
   }
   if (sub === 'contributors') {
     const summary = summarizeContributors(d.commits);
-    out(flags, contributorsToMarkdown(summary, 'all time (latest 300 commits)'), { repo: d.repo, contributors: summary });
+    const windowLabel = 'all time (latest 300 commits)';
+    // Same JSON shape as the live command: since and window included.
+    out(flags, contributorsToMarkdown(summary, windowLabel, d.repo), { repo: d.repo, since: null, window: windowLabel, contributors: summary });
     return;
   }
   if (sub === 'health') {
@@ -1086,13 +1163,14 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
   }
   if (sub === 'achievements') {
     const list = evaluateAchievements(d.commits, d.pulls);
-    const text = list.length === 0 ? 'No achievements earned yet.' : achievementsToMarkdown(list);
-    out(flags, text, { repo: d.repo, achievements: list });
+    // achievementsToMarkdown carries the empty state, footer included.
+    out(flags, achievementsToMarkdown(list), { repo: d.repo, since: null, achievements: list });
     return;
   }
   if (sub === 'leaderboard') {
     const board = buildLeaderboardFromHistory(d.commits, d.pulls);
-    out(flags, leaderboardToMarkdown(board, 'demo window'), { repo: d.repo, leaderboard: board });
+    // Same JSON shape as the live command: since and window included.
+    out(flags, leaderboardToMarkdown(board, 'demo window'), { repo: d.repo, since: null, window: 'demo window', leaderboard: board });
     return;
   }
   if (sub === 'dashboard') {
@@ -1184,6 +1262,9 @@ async function main(): Promise<void> {
   else if (cmd === 'leaderboard') await cmdLeaderboard(rest, flags);
   else if (cmd === 'trends') await cmdTrends(rest, flags);
   else if (cmd === 'compare') await cmdCompare(rest, flags);
+  else if (cmd === 'response-time') await cmdResponseTime(rest, flags);
+  else if (cmd === 'codeowners') await cmdCodeowners(rest, flags);
+  else if (cmd === 'release-ready') await cmdReleaseReady(rest, flags);
   else if (cmd === 'demo') await cmdDemo(rest, flags);
   else if (cmd === 'motivate') await cmdMotivate(rest, flags);
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);

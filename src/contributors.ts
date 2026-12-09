@@ -2,6 +2,8 @@
 // Consumes GitHub commit objects from GitHub.listCommits (shape matches
 // the GhCommit interface).
 
+import { formatCount } from './format.js';
+
 export interface CommitInput {
   author: { login: string } | null;
   commit: { author: { name: string; date: string } | null };
@@ -64,11 +66,15 @@ export function summarizeContributors(
 export function contributorsToMarkdown(
   summary: ContributorSummary[],
   windowLabel: string,
+  slug?: string,
 ): string {
+  // The heading names the repo when the caller knows it (the CLI and
+  // demo do); the weekly digest drops this title line when embedding,
+  // so the slug never leaks into the digest heading.
   const lines = [
-    `# Contributors: ${windowLabel}`,
+    `# Contributors${slug ? `: ${slug} - ${windowLabel}` : `: ${windowLabel}`}`,
     ``,
-    `Total contributors: ${summary.length}`,
+    `Total contributors: ${formatCount(summary.length)}`,
     ``,
   ];
   if (summary.length === 0) {
@@ -77,7 +83,7 @@ export function contributorsToMarkdown(
     lines.push('| # | Contributor | Commits | First seen | Last seen |');
     lines.push('|---:|---|---:|---|---|');
     summary.forEach((c, i) => {
-      lines.push(`| ${i + 1} | @${c.login} | ${c.commits} | ${c.firstSeen.slice(0, 10)} | ${c.lastSeen.slice(0, 10)} |`);
+      lines.push(`| ${i + 1} | @${c.login} | ${formatCount(c.commits)} | ${c.firstSeen.slice(0, 10)} | ${c.lastSeen.slice(0, 10)} |`);
     });
     lines.push(``);
   }

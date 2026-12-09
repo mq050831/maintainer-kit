@@ -116,3 +116,16 @@ test('contributorsToMarkdown handles an empty summary', () => {
   assert.match(md, /Total contributors: 0/);
   assert.match(md, /No commits in this window/);
 });
+
+test('contributorsToMarkdown names the repo in the heading when given a slug', () => {
+  const md = contributorsToMarkdown([], 'last 30 days', 'octo/demo');
+  assert.match(md, /^# Contributors: octo\/demo - last 30 days/m);
+});
+
+test('contributorsToMarkdown separates thousands in commit counts', () => {
+  const md = contributorsToMarkdown(
+    [{ login: 'alice', commits: 1234, firstSeen: '2026-12-01T10:00:00Z', lastSeen: '2026-12-05T10:00:00Z' }],
+    'last 30 days',
+  );
+  assert.match(md, /\| 1 \| @alice \| 1,234 \| 2026-12-01 \| 2026-12-05 \|/);
+});

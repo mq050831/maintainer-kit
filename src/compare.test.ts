@@ -305,3 +305,25 @@ test('fetchCompareSide uses the 1000-item list for open counts when search is un
   assert.equal(s.stale.issues.length, 205);
   assert.ok(s.stale.issues.length <= s.openIssues, 'stale never exceeds open in the table');
 });
+
+test('fetchCompareSide honors exempt labels for stale counts', async () => {
+  const base = healthStub(true);
+  stubFetch((url) => {
+    if (url.includes('/issues?state=open')) {
+      const page = new URL(url).searchParams.get('page');
+      if (page !== '1') return json([]);
+      return json([
+        {
+          number: 9, title: 'older', body: null, user: { login: 'a' },
+          labels: [{ name: 'pinned' }], created_at: '2020-11-20T00:00:00Z', updated_at: '2020-11-20T00:00:00Z', comments: 0,
+        },
+      ]);
+    }
+    return base(url);
+  });
+  const gh = new GitHub();
+  const plain = await fetchCompareSide(gh, 'octo', 'alpha');
+  assert.equal(plain.stale.issues.length, 1, 'pinned issue is stale without an exemption');
+  const exempt = await fetchCompareSide(gh, 'octo', 'alpha', { exemptLabels: ['pinned'] });
+  assert.equal(exempt.stale.issues.length, 0, 'the stale command exempts pinned issues, so compare must too');
+});

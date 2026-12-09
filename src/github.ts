@@ -3,9 +3,10 @@
 // private repos and a higher rate limit.
 //
 // Opt-in local cache: set MAINTAINER_KIT_CACHE_DIR to a directory and GET
-// responses are cached there as JSON files (one per path hash, TTL 1 hour
-// by default, MAINTAINER_KIT_CACHE_TTL_MS overrides). Errors are never
-// cached. Cache is off by default, so tests and normal runs are unaffected.
+// responses are cached there as JSON files (one per base-URL/token/path
+// hash, TTL 1 hour by default, MAINTAINER_KIT_CACHE_TTL_MS overrides).
+// Errors are never cached. Cache is off by default, so tests and normal
+// runs are unaffected.
 //
 // Request timeout: every request aborts after MAINTAINER_KIT_TIMEOUT_MS
 // (default 30_000 ms) with a clear error naming the path; pass
@@ -116,6 +117,49 @@ export interface GitHubOptions {
 
 /** Default cap on concurrent tasks for mapWithConcurrency. */
 export const DEFAULT_CONCURRENCY = 5;
+
+/**
+ * Parse a successful response as JSON. A 200 with a non-JSON body (an
+ * HTML error page from a proxy or CDN, an empty body) rejects with a
+ * clear error naming the path and status instead of a bare SyntaxError
+ * that says nothing about which request failed.
+ */
+export async function parseJsonResponse<T>(res: Response, path: string): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    const contentType = res.headers.get('content-type');
+    throw new Error(
+      `GitHub API returned a non-JSON response for ${path} (status ${res.status}`
+      + `${contentType ? `, content-type ${contentType}` : ''}). `
+      + 'The API may be returning an error page; check your network connection and token.',
+    );
+  }
+}
+
+/**
+ * Wrap a fetch failure (DNS, refused connection, TLS, ...) with the
+ * path and a hint, keeping the original error as the cause. TimeoutError
+ * is handled by the caller before this is reached.
+ */
+export function wrapFetchError(err: unknown, path: string): Error {
+  const detail = err instanceof Error && err.message ? err.message : String(err);
+  return new Error(
+    `GitHub API request failed for ${path}: ${detail}. `
+    + 'Check your network connection and that the GitHub API is reachable.',
+    { cause: err },
+  );
+}
+
+/**
+ * True when err is a GitHub API rate-limit error (see rateLimitError).
+ * Callers that degrade gracefully on other failures (health's search
+ * fallback) must not swallow these: a rate limit is transient and
+ * actionable, unlike a 422 for a repo the search API refuses.
+ */
+export function isRateLimitError(err: unknown): boolean {
+  return err instanceof Error && err.message.startsWith('GitHub API rate limit hit');
+}
 
 /** Timeout precedence: explicit constructor option, then
  *  MAINTAINER_KIT_TIMEOUT_MS, then the 30s default. Non-finite or
@@ -240,11 +284,19 @@ export class GitHub {
     this.baseUrl = options.baseUrl ?? BASE;
   }
 
+  /** API base URL this instance talks to (default https://api.github.com).
+   *  Comment posting (pr-comment.ts) reads this so a custom base URL
+   *  (GitHub Enterprise, test server) applies to writes too. */
+  get apiBaseUrl(): string {
+    return this.baseUrl;
+  }
+
   /**
    * fetch with the instance timeout. A timed-out request rejects with a
    * clear error naming the path and the env var that controls the
    * timeout; any other fetch failure (DNS, refused connection, ...)
-   * passes through unchanged.
+   * is wrapped with the path and a hint instead of surfacing a bare
+   * "fetch failed" that says nothing about which request failed.
    */
   private async fetchWithTimeout(url: string, init: RequestInit, path: string): Promise<Response> {
     try {
@@ -255,7 +307,7 @@ export class GitHub {
           `GitHub API request timed out after ${this.timeoutMs}ms for ${path} (set MAINTAINER_KIT_TIMEOUT_MS to change it)`,
         );
       }
-      throw err;
+      throw wrapFetchError(err, path);
     }
   }
 
@@ -292,17 +344,20 @@ export class GitHub {
   }
 
   /**
-   * Cache key for a path. Includes a hash of the token (or 'anon') so a
-   * response fetched with one token is never served to a run using a
-   * different token (or none) — e.g. private-repo data leaking into an
-   * unauthenticated run that shares the cache directory. Only the hash
-   * is used, never the token itself.
+   * Cache key for a path. Includes a hash of the base URL and a hash of
+   * the token (or 'anon') so a response fetched from one API host or
+   * with one token is never served to a run using a different host or
+   * token (or none) — e.g. private-repo data leaking into an
+   * unauthenticated run that shares the cache directory, or a GitHub
+   * Enterprise response served for an api.github.com request. Only the
+   * hashes are used, never the token itself.
    */
   private cacheKey(path: string): string {
+    const baseHash = createHash('sha256').update(this.baseUrl).digest('hex').slice(0, 16);
     const tokenHash = this.token
       ? createHash('sha256').update(this.token).digest('hex').slice(0, 16)
       : 'anon';
-    return `${tokenHash}:${path}`;
+    return `${baseHash}:${tokenHash}:${path}`;
   }
 
   async get<T>(path: string): Promise<T> {
@@ -313,7 +368,7 @@ export class GitHub {
     }
     const res = await this.fetchWithTimeout(`${this.baseUrl}${path}`, { headers: this.headers() }, path);
     if (!res.ok) await this.throwForError(res, path);
-    const data = (await res.json()) as T;
+    const data = await parseJsonResponse<T>(res, path);
     if (cacheDir) await writeCache(cacheDir, this.cacheKey(path), data);
     return data;
   }
@@ -329,7 +384,7 @@ export class GitHub {
       path,
     );
     if (!res.ok) await this.throwForError(res, path);
-    return (await res.json()) as T;
+    return parseJsonResponse<T>(res, path);
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
@@ -343,7 +398,7 @@ export class GitHub {
       path,
     );
     if (!res.ok) await this.throwForError(res, path);
-    return (await res.json()) as T;
+    return parseJsonResponse<T>(res, path);
   }
 
   /**

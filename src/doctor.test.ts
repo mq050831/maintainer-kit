@@ -156,7 +156,7 @@ test('a writable cache dir passes; an unwritable one fails', async () => {
   assert.equal(bad.ok, false);
 });
 
-test('doctorToMarkdown renders a checklist with icons, fixes, and a summary', async () => {
+test('doctorToMarkdown renders a checklist with status labels, fixes, and a summary', async () => {
   const report = await runDoctorChecks(passingDeps({
     token: undefined,
     checkToken: undefined,
@@ -164,8 +164,8 @@ test('doctorToMarkdown renders a checklist with icons, fixes, and a summary', as
   }));
   const md = doctorToMarkdown(report);
   assert.match(md, /^# Doctor: setup check/m);
-  assert.match(md, /⚠️ \*\*GitHub token\*\*: no token/);
-  assert.match(md, /❌ \*\*Node\.js and npm\*\*: Node v20\.0\.0 is below/);
+  assert.match(md, /\[WARN\] \*\*GitHub token\*\*: no token/);
+  assert.match(md, /\[FAIL\] \*\*Node\.js and npm\*\*: Node v20\.0\.0 is below/);
   assert.match(md, /Fix: Set GITHUB_TOKEN/);
   assert.match(md, /Fix: Upgrade Node\.js/);
   assert.match(md, /1 check failed\./);
@@ -176,7 +176,7 @@ test('doctorToMarkdown renders a checklist with icons, fixes, and a summary', as
 test('doctorToMarkdown says all checks passed when nothing warns or fails', async () => {
   const md = doctorToMarkdown(await runDoctorChecks(passingDeps()));
   assert.match(md, /All checks passed\./);
-  assert.match(md, /✅ \*\*GitHub token\*\*/);
+  assert.match(md, /\[PASS\] \*\*GitHub token\*\*/);
 });
 
 // ---------------------------------------------------------------------------
