@@ -29,6 +29,7 @@ Environment:
 | `release-notes <owner/repo>` | Group merged PRs since a tag into Features / Bug fixes / Documentation / Other. | `--since`, `--version`, `--changelog`, `--write` |
 | `audit` | Run `npm audit` and `npm outdated` and summarize vulnerabilities, fixes, licenses. | `--dir` |
 | `stale <owner/repo>` | List open issues and PRs gone quiet past the thresholds; optionally close them. | `--days-issue`, `--days-pr`, `--close`, `--apply` |
+| `discussions <owner/repo>` | Unanswered and stale GitHub Discussions (GraphQL; always needs a token). | `--limit`, `--days`, `--json` |
 | `contributors <owner/repo>` | Rank contributors from commit history with counts and activity dates. | `--since` |
 | `health <owner/repo>` | Repo health scorecard, 0–100, across four areas worth 25 points each. | none |
 | `first-issue <owner/repo>` | Rank open issues by approachability for first-time contributors. | `--limit` |
@@ -223,6 +224,31 @@ repo scope and fails before doing any work without one; `--dry-run`
 wins over `--apply`, so `--close --apply --dry-run` is a safe preview.
 With `--json`, the output gains a `close` object (`applied: false` with
 `wouldClose`, or `applied: true` with `closed`).
+
+## `discussions <owner/repo> [--limit <n>] [--days <n>]`
+
+List open GitHub Discussions that still need a maintainer: answerable
+discussions (Q&A categories) with no chosen answer, and the subset
+untouched for `--days` days (default 30). Comments do not count as
+answers. Only a chosen answer does.
+
+Discussions have no REST endpoint, so this command uses one hand-rolled
+GraphQL query over built-in fetch (no new dependency). GraphQL always
+requires a token: without one the command fails fast with the token
+hint, before any request. A repo with Discussions disabled reports that
+instead of an empty list, and a repo that does not exist (or is not
+accessible) fails with a clear error.
+
+```sh
+maintainer-kit discussions mq050831/maintainer-kit
+maintainer-kit discussions mq050831/maintainer-kit --limit 20 --days 14
+maintainer-kit discussions mq050831/maintainer-kit --json
+```
+
+`--limit` (default 50) caps how many discussions are scanned, newest
+first; when the repo has more, the report says how many were shown.
+`--days` (default 30) sets the staleness threshold. Read-only: it
+prints a report and never writes to the repo.
 
 ## `contributors <owner/repo> [--since <date>]`
 
@@ -479,10 +505,16 @@ Bare `demo` prints the list of demo commands.
 maintainer-kit demo                 # list the demo commands
 maintainer-kit demo health          # health scorecard on fixture data
 maintainer-kit demo pr-review       # PR review of fixture PR #42
+maintainer-kit demo discussions     # unanswered/stale discussions on fixture data
+maintainer-kit demo stale --close   # close plan preview (dry run)
+maintainer-kit demo triage --close-duplicates  # what would close as a duplicate
 maintainer-kit demo dashboard --out demo.html
 ```
 
-`--apply` is refused in demo mode (it is read-only by design).
+`--apply` is refused in demo mode (it is read-only by design), as are
+`pr-review --comment` and `release-notes --write`. `demo stale --close`
+and `demo triage --close-duplicates` show the dry-run preview instead
+of silently ignoring the flags.
 
 ## `motivate [--seed <n>] [--json]`
 
@@ -500,7 +532,7 @@ Print the version plus today's maintainer tip (rotates daily).
 
 ```sh
 maintainer-kit --version
-# maintainer-kit 0.4.0
+# maintainer-kit 0.5.0
 # Tip: Close with a reason, not just a click. A one-line explanation prevents the same issue twice.
 ```
 

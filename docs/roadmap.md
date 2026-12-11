@@ -27,10 +27,11 @@ for what each released version actually contains.
 - [x] Natural watercolor brand: line-art squirrel logo, watercolor hero banner, remade features strip, new dashboard header logo
 - [x] Activity trends (`trends`) with a Trends chart in the dashboard; repo comparison (`compare`); dependency freshness (`deps`); maintainer insights (`insights`); stale cleanup (`stale --close`)
 - [x] First-response SLA tracking (`response-time`); CODEOWNERS coverage of open PRs (`codeowners`); release readiness checklist (`release-ready`)
+- [x] Discussions triage (`discussions`) via hand-rolled GraphQL (no new dependency)
+- [x] Suggested-reviewer scoring by files touched (lines touched is not cheaply available from the API, so files touched is the honest approximation)
 
 ## Planned
 
-- [ ] Suggested-reviewer scoring by lines touched, not just recency
 - [ ] `triage --apply` also posts a first-response comment per priority
 - [ ] Support for GitLab-hosted projects
 

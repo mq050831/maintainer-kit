@@ -41,18 +41,18 @@ you can see the tool work before pointing it at a real repo. Real output:
 ```text
 # Repo health: demo/maintainer-kit
 
-**Overall score: 85/100**
+**Overall score: 88/100**
 
 | Area | Score | Notes |
 | --- | ---: | --- |
 | documentation | 25/25 | README present (+10). License present (MIT) (+8). CONTRIBUTING guide present (+4). Code of conduct present (+3). |
 | automation | 25/25 | 2 CI workflows found (+12). Issue templates present (+7). Pull request template present (+6). |
-| responsiveness | 14/25 | Median first response 6h (<= 24h) (+12). 2 of 7 open items stale (29%) (+2). |
-| community | 21/25 | 92% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
+| responsiveness | 17/25 | Median first response 6h (<= 24h) (+12). 2 of 8 open items stale (25%) (+5). |
+| community | 21/25 | 91% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
 
 ## Raw signals
 
-- Issues: 5 open / 38 closed (1 stale)
+- Issues: 6 open / 38 closed (1 stale)
 - PRs: 2 open / 41 closed (1 stale)
 - Median first response: 6h
 - CI workflows: ci.yml, release.yml
@@ -63,12 +63,12 @@ you can see the tool work before pointing it at a real repo. Real output:
 
 ## Feature showcase
 
-Six feature areas covering all 28 commands.
+Six feature areas covering all 29 commands.
 
 | | Feature | What it does | Commands |
 | --- | --- | --- | --- |
 | <img src="docs/assets/icons/review.png" width="48" height="48" alt="Review"> | **Review** | Summarize a PR diff: risk areas, test gaps, breaking changes, a verdict, and suggested reviewers. | `pr-review`, `review-queue`, `codeowners` |
-| <img src="docs/assets/icons/triage.png" width="48" height="48" alt="Triage"> | **Triage** | Label and prioritize open issues by keyword severity, flag near-duplicates, surface good first issues, and keep repo labels in sync. | `triage`, `first-issue`, `stale`, `labels` |
+| <img src="docs/assets/icons/triage.png" width="48" height="48" alt="Triage"> | **Triage** | Label and prioritize open issues by keyword severity, flag near-duplicates, surface good first issues, and keep repo labels in sync. | `triage`, `first-issue`, `stale`, `labels`, `discussions` |
 | <img src="docs/assets/icons/release.png" width="48" height="48" alt="Releases"> | **Releases** | Grouped release notes with contributors and breaking changes, changelog output, GitHub releases, and milestone progress. | `release-notes`, `release`, `milestone`, `release-ready` |
 | <img src="docs/assets/icons/health.png" width="48" height="48" alt="Health"> | **Health** | A 0–100 repo health scorecard across documentation, automation, responsiveness, and community, plus dependency audits, activity trends, repo comparison, and maintainer insights. | `health`, `audit`, `doctor`, `weekly`, `trends`, `compare`, `deps`, `insights`, `response-time` |
 | <img src="docs/assets/icons/achievements.png" width="48" height="48" alt="Achievements"> | **Achievements** | Contributor badges, a ranked leaderboard with tiers, and a daily encouragement line. | `achievements`, `leaderboard`, `motivate`, `contributors` |
@@ -280,15 +280,16 @@ bookkeeping around them.
 
 ## What it does
 
-All 28 commands. Read-only by default; only the listed flags write.
+All 29 commands. Read-only by default; only the listed flags write.
 
 | Command | What it does |
 | --- | --- |
-| `pr-review <owner/repo> <n> [--comment]` | Summarizes a PR diff: files changed, risk areas (security-sensitive files, migrations, lockfiles, large diffs, CI changes), test gaps, breaking changes, a verdict, and suggested reviewers from recent committers on the touched files. `--comment` posts the review as a PR comment (needs a token). |
+| `pr-review <owner/repo> <n> [--comment]` | Summarizes a PR diff: files changed, risk areas (security-sensitive files, migrations, lockfiles, large diffs, CI changes), test gaps, breaking changes, a verdict, and suggested reviewers from recent committers on the touched files, ranked by how many of the touched files each recently committed to. `--comment` posts the review as a PR comment (needs a token). |
 | `triage <owner/repo> [--apply] [--dry-run] [--close-duplicates]` | Labels and prioritizes open issues from title/body keywords (security: P0, crash/data loss: P0, bug: P1, performance: P1, feature: P2, docs/question: P3), flags near-duplicates, and honors custom label rules from `.maintainerkit.json`. `--dry-run` (default) previews; `--apply` writes the labels back to GitHub. `--close-duplicates` with `--apply` closes issues that duplicate an older one (score ≥ 0.8). |
 | `release-notes <owner/repo> [--since <tag>] [--version <vX.Y.Z>] [--changelog] [--write <file>]` | Groups merged PRs since a tag into Features / Bug fixes / Documentation / Other, with a breaking-changes section, a contributors list with first-time callouts, and a compare link. `--changelog` renders a Keep-a-Changelog-style section for `CHANGELOG.md`; `--write <file>` prepends it to the file (never duplicates a version). |
 | `audit [--dir <path>]` | Runs `npm audit` and `npm outdated` and summarizes vulnerabilities by severity with CVE-level detail (advisory title, URL, affected range, fix available), fix suggestions, major/minor updates, and a license summary from `node_modules`. Warns instead of reporting zero when the registry is unreachable. |
 | `stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply]` | Lists open issues and PRs gone quiet past the configured thresholds (defaults: 30 days for issues, 14 for PRs), skipping exempt labels. `--close` lists exactly what would be closed (dry run by default); `--apply` posts a comment and closes them (needs a token). |
+| `discussions <owner/repo> [--limit <n>] [--days <n>]` | Unanswered and stale GitHub Discussions: answerable discussions with no chosen answer, and those untouched for `--days` days (default 30). Discussions are GraphQL-only, so this uses one hand-rolled GraphQL call (no new dependency) and always needs a token. Repos with Discussions disabled report that instead of an empty list. |
 | `contributors <owner/repo> [--since <date>]` | Ranks contributors from commit history: commit counts and first/last seen dates. |
 | `health <owner/repo>` | Repo health scorecard (0–100) across documentation, automation, responsiveness, and community: README/license/CONTRIBUTING, CI workflows, templates, stale counts, bus factor, open/closed ratio, median time to first response. |
 | `first-issue <owner/repo> [--limit <n>]` | Ranks open issues by approachability for newcomers: good-first-issue/help-wanted labels, short well-described bodies, few comments; security labels and stale issues rank down. |
@@ -323,8 +324,8 @@ The last two releases, at a glance. Full detail is in [CHANGELOG.md](CHANGELOG.m
 
 | Version | Highlights | Tests |
 | --- | --- | --- |
+| v0.5.0 | New command: Discussions triage (`discussions`) via hand-rolled GraphQL (no new dependency; always needs a token), with `demo discussions` fixtures. Demo mode now previews `stale --close` and `triage --close-duplicates` instead of ignoring the flags, and refuses `--comment` / `--write` with the read-only error. 11 correctness fixes: write helpers now send the resolved token (release, duplicate close, and stale close went out unauthenticated with an explicit or env-only token), duplicate closes record `state_reason: duplicate`, and 9 more. Health halves the "0 stale" credit when the stale sample is capped at 200 items. `pr-review` ranks suggested reviewers by files touched. | 631 passing offline |
 | v0.4.0 | Three new commands: first-response SLA tracking (`response-time`), CODEOWNERS coverage of open PRs (`codeowners`), and a release readiness checklist (`release-ready`). 11 correctness fixes: the audit no longer claims Clean when the registry was unreachable, triage no longer stacks old priority labels, dashboard null-user PRs render as ghost, and 8 more. Robustness: clearer errors for non-JSON API responses and unreachable hosts, cache keys now include the API base URL, and `health` fetches first-response comments concurrently. UX: consistent `#` headings, `[PASS]` / `[WARN]` / `[FAIL]` doctor status, thousands separators, singular/plural fixes, and one footer per report. | 590 passing offline |
-| v0.3.0 | Natural watercolor brand: a new line-art squirrel logo and watercolor hero banner replace the geometric mark and Liquid Glass banner; the dashboard header uses the new logo. Activity trends (`trends`) and a Trends chart in the dashboard; repo comparison (`compare`); dependency freshness (`deps`); maintainer insights (`insights`) with bus factor and single-maintainer risk. Stale cleanup (`stale --close`): dry-run list by default, `--apply` closes with a comment. | 523 passing offline |
 
 ## Usage
 
@@ -334,18 +335,18 @@ Demo mode runs every read-only command against fixture data:
 maintainer-kit demo health
 # Repo health: demo/maintainer-kit
 #
-# **Overall score: 85/100**
+# **Overall score: 88/100**
 #
 # | Area | Score | Notes |
 # | --- | ---: | --- |
 # | documentation | 25/25 | README present (+10). License present (MIT) (+8). CONTRIBUTING guide present (+4). Code of conduct present (+3). |
 # | automation | 25/25 | 2 CI workflows found (+12). Issue templates present (+7). Pull request template present (+6). |
-# | responsiveness | 14/25 | Median first response 6h (<= 24h) (+12). 2 of 7 open items stale (29%) (+2). |
-# | community | 21/25 | 92% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
+# | responsiveness | 17/25 | Median first response 6h (<= 24h) (+12). 2 of 8 open items stale (25%) (+5). |
+# | community | 21/25 | 91% of issues/PRs closed (+12). Top contributor wrote 50% of commits (+9). |
 #
 # ## Raw signals
 #
-# - Issues: 5 open / 38 closed (1 stale)
+# - Issues: 6 open / 38 closed (1 stale)
 # - PRs: 2 open / 41 closed (1 stale)
 # - Median first response: 6h
 # - CI workflows: ci.yml, release.yml
@@ -404,7 +405,7 @@ maintainer-kit pr-review owner/repo 12 --json
 
 ## Example output
 
-A real run against a public repo (2026-12-09, no token):
+A real run against a public repo (2026-12-11, no token):
 
 ```sh
 $ maintainer-kit pr-review microsoft/vscode 352415
@@ -435,12 +436,12 @@ $ maintainer-kit pr-review microsoft/vscode 352415
 - `src/vs/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts` has no matching test touched
 
 ### Suggested reviewers
-@chryw, @lszomoru, @gcgarriga, @houghj16, @mrleemurray
+@mrleemurray (2 files), @alexdima (1 file), @chryw (1 file), @gcgarriga (1 file), @houghj16 (1 file)
 
 > Generated by maintainer-kit.
 ```
 
-And a health scorecard for this repo itself (2026-12-09):
+And a health scorecard for this repo itself (2026-12-11):
 
 ```sh
 $ maintainer-kit health mq050831/maintainer-kit
@@ -466,7 +467,7 @@ $ maintainer-kit health mq050831/maintainer-kit
 - PRs: 0 open / 0 closed (0 stale)
 - Median first response: unknown
 - CI workflows: maintainer.yml
-- Contributors counted: 1 (38 commits)
+- Contributors counted: 1 (40 commits)
 
 > Generated by maintainer-kit.
 ```
@@ -485,7 +486,9 @@ $ maintainer-kit health mq050831/maintainer-kit
   Custom label rules from `.maintainerkit.json` (`label` to `keywords`) are
   added on top and never change the priority.
 - **Suggested reviewers** come from the last five committers on each
-  touched file (up to five files), excluding the PR author.
+  touched file (up to five files), excluding the PR author, ranked by
+  how many of the touched files each recently committed to (the count
+  is shown: `@alice (3 files)`).
 - **Release notes** group by PR label (`enhancement`/`feature`,
   `bug`/`fix`, `documentation`/`docs`); unlabelled PRs go under Other.
   Breaking changes are detected from the `breaking-change` label, a
@@ -518,21 +521,22 @@ Monday. If a command breaks, this repo feels it first.
 
 ## Tests
 
-590 tests, `node:test`, no network.
+631 tests, `node:test`, no network.
 
 ```sh
-npm test   # 590 tests, node:test, no network
+npm test   # 631 tests, node:test, no network
 ```
 
 ## Roadmap
 
 What shipped and what's planned lives in
 [docs/roadmap.md](docs/roadmap.md). The short version: everything
-through v0.4.0 is done (dashboard, demo mode, review queue, milestones,
+through v0.5.0 is done (dashboard, demo mode, review queue, milestones,
 label sync, achievements, leaderboard, weekly digests, releases,
 trends, compare, deps, insights, stale close, response-time,
-codeowners, release-ready). Next
-up: suggested-reviewer scoring by lines touched, first-response
+codeowners, release-ready, discussions triage, reviewer scoring by
+files touched). Next
+up: first-response
 comments from `triage --apply`, and support for GitLab-hosted projects.
 
 ## License

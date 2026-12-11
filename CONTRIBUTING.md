@@ -13,7 +13,7 @@ git clone https://github.com/mq050831/maintainer-kit.git
 cd maintainer-kit
 npm install
 npm run build   # tsc, outputs to dist/
-npm test        # node:test, no network — 590 tests passing
+npm test        # node:test, no network — 631 tests passing
 ```
 
 Run the CLI from source with `node dist/cli.js <command>` (or

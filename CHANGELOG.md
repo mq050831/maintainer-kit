@@ -7,6 +7,74 @@ on `main`. (No git tags have been published yet. Versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
+## [v0.5.0] - 2026-12-11
+
+The release that adds Discussions triage and fixes 11 correctness
+bugs found by adversarial review: 29 commands, and a test suite grown
+from 590 to 631 tests passing offline.
+
+### Added
+
+- Discussions triage (`discussions`): unanswered and stale GitHub
+  Discussions, newest first. Discussions are GraphQL-only, so this
+  uses a hand-rolled `GitHub.graphql` call over built-in fetch: one
+  POST, no new dependency, and the zero-dependency rule stays intact.
+  GraphQL always needs a token, so the command fails fast without one.
+  Repos with Discussions disabled report that instead of an empty list.
+  `demo discussions` runs the same classification on fixture data.
+- `pr-review` ranks suggested reviewers by files touched: the CLI
+  counts how many of the PR's sampled files each recent committer
+  touched, and the review shows the count (`@alice (3 files)`). Lines
+  touched is not cheaply available from the API, so files touched is
+  the honest approximation, documented as such.
+
+### Changed
+
+- Demo mode now previews `stale --close` and `triage --close-duplicates`
+  as dry runs instead of silently ignoring the flags, and refuses
+  `pr-review --comment` and `release-notes --write` with the same
+  read-only error as `--apply`. A near-duplicate fixture pair
+  (issues #45/#50) makes the triage preview demonstrable.
+- `health` halves the "0 stale" credit (from +10 to +5) when the open
+  issues/PRs list hit the 200-item fetch cap, so a clean sample of the
+  newest 200 items no longer earns full credit for an unscanned
+  backlog. The report names the capped sample.
+
+### Fixed
+
+- Write helpers now send the resolved token: `createRelease`,
+  `closeDuplicate`, and `closeStaleItem` checked an explicit or
+  env-only token but then called `gh.post` / `gh.patch`, which only
+  sent the instance token, so the write went out unauthenticated and
+  failed 401. `GitHub.post` and `GitHub.patch` accept a per-call token
+  override, and the helpers pass the resolved token.
+- `triage --close-duplicates` now records the closure as a duplicate:
+  the close PATCH sends `state_reason: 'duplicate'` instead of
+  closing as "completed".
+- `release-notes --write`: an unbracketed prerelease heading
+  (`## 1.0.0-beta`) no longer blocks the release version `1.0.0`.
+- `audit`: parenthesised SPDX expressions (`(GPL-3.0 OR MIT)`,
+  `(GPL-3.0)`) are now flagged non-permissive, and `npm outdated`
+  entries with a missing current or latest version are skipped
+  instead of counted as major or minor updates.
+- `achievements`: the streak now counts UTC days, not the date as
+  written in the timestamp, so offset timestamps no longer earn a
+  streak for days with no UTC commit.
+- `first-issue`: an unparseable `created_at` is scored as unknown and
+  says so, instead of silently scoring as fresh.
+- `leaderboard`: a `--since` window now excludes review points (review
+  counts carry no dates, so they cannot be windowed) instead of
+  putting all-time reviewers on a windowed board.
+- `review-queue`: a dismissed approval no longer scores as "ready to
+  merge" (-20); it needs a fresh review (+8), and a later re-approval
+  counts again.
+- `milestone`: overdue by less than a day now renders "Overdue by less
+  than a day" instead of "Overdue by 1 day"; overdue days count whole
+  days elapsed.
+- `doctor`: a throwing `npmVersion` or `config` check is now a `fail`
+  entry in the report, not an exception (the function's own doc says
+  it never throws for a failed check).
+
 ## [v0.4.0] - 2026-12-09
 
 The release that adds three maintainer capabilities and fixes 11
