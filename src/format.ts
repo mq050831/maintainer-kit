@@ -11,3 +11,12 @@ export function formatCount(n: number): string {
 export function plural(n: number, singular: string, pluralForm?: string): string {
   return n === 1 ? singular : (pluralForm ?? `${singular}s`);
 }
+
+/**
+ * Escape a value for a Markdown table cell: a literal `|` would split
+ * the row into extra columns. Backslash-escaped pipes render as `|`
+ * in Markdown. Newlines are flattened for the same reason.
+ */
+export function escapeTableCell(s: string): string {
+  return s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}

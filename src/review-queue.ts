@@ -3,6 +3,8 @@
 // this with GitHub.openPulls results enriched with reviews (via
 // GitHub.listReviews) and check status (via GitHub.checkRuns).
 
+import { escapeTableCell } from './format.js';
+
 export interface ReviewQueueInput {
   number: number;
   title: string;
@@ -134,7 +136,7 @@ export function reviewQueueToMarkdown(list: RankedPR[], note?: string): string {
     lines.push('|---|---|---:|---|');
     for (const pr of list) {
       lines.push(
-        `| #${pr.number}: ${pr.title} | @${pr.author} | ${pr.score} | ${pr.reasons.join('; ') || '-'} |`,
+        `| #${pr.number}: ${escapeTableCell(pr.title)} | @${pr.author} | ${pr.score} | ${pr.reasons.join('; ') || '-'} |`,
       );
     }
     lines.push(``);

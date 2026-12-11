@@ -1,10 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GitHub } from './github.js';
 import {
   buildReleaseReadyReport,
+  fetchReleaseReady,
+  isBlockerLabel,
   releaseReadyToMarkdown,
   type ReleaseReadyInputs,
 } from './release-ready.js';
+
+const originalFetch = globalThis.fetch;
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status });
+}
+
+function stubFetch(handler: (url: string, init?: RequestInit) => Response): void {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    return handler(String(input), init);
+  }) as typeof fetch;
+}
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 function inputs(overrides: Partial<ReleaseReadyInputs> = {}): ReleaseReadyInputs {
   return {
@@ -102,4 +121,93 @@ test('markdown for a ready repo says so', () => {
   const md = releaseReadyToMarkdown(buildReleaseReadyReport(inputs(), { repo: 'o/r', branch: 'main' }));
   assert.match(md, /\*\*Verdict: ready to release\*\*/);
   assert.match(md, /All blocking checks pass/);
+});
+
+test('isBlockerLabel counts blockers but not negations', () => {
+  assert.equal(isBlockerLabel('blocker'), true);
+  assert.equal(isBlockerLabel('release-blocker'), true);
+  assert.equal(isBlockerLabel('Blocker'), true);
+  assert.equal(isBlockerLabel('non-blocker'), false);
+  assert.equal(isBlockerLabel('unblocker'), false);
+  assert.equal(isBlockerLabel('not-blocker'), false);
+  assert.equal(isBlockerLabel('bug'), false);
+});
+
+// ---------------------------------------------------------------------------
+// Live gathering (stubbed fetch)
+// ---------------------------------------------------------------------------
+
+/** Stub for fetchReleaseReady: ruleset-protected default branch, CI green, CHANGELOG.txt only. */
+function releaseReadyStub() {
+  return (url: string): Response => {
+    if (url === 'https://api.github.com/repos/o/r') {
+      return json({ default_branch: 'main' });
+    }
+    if (url.includes('/branches/main/protection')) {
+      return new Response('{"message":"Not Found"}', { status: 404 });
+    }
+    if (url.includes('/branches/main')) {
+      return json({ name: 'main', commit: { sha: 'abc123' }, protected: true });
+    }
+    if (url.includes('/commits/abc123/status')) {
+      return json({ state: 'success', statuses: [] });
+    }
+    if (url.endsWith('/contents/')) {
+      return json([{ name: 'CHANGELOG.txt', type: 'file' }]);
+    }
+    if (url.includes('/issues?state=open')) return json([]);
+    if (url.includes('/pulls?state=open')) return json([]);
+    throw new Error(`unexpected URL: ${url}`);
+  };
+}
+
+test('fetchReleaseReady treats a ruleset-protected branch as protected', async () => {
+  stubFetch(releaseReadyStub());
+  const gh = new GitHub();
+  const report = await fetchReleaseReady(gh, 'o', 'r');
+  const protection = report.checks.find((c) => c.id === 'branch-protection');
+  assert.equal(protection?.status, 'pass');
+  assert.equal(report.ready, true);
+});
+
+test('fetchReleaseReady accepts CHANGELOG.txt as a changelog', async () => {
+  stubFetch(releaseReadyStub());
+  const gh = new GitHub();
+  const report = await fetchReleaseReady(gh, 'o', 'r');
+  const changelog = report.checks.find((c) => c.id === 'changelog');
+  assert.equal(changelog?.status, 'pass');
+});
+
+test('fetchReleaseReady fails an unprotected branch and counts a real blocker', async () => {
+  stubFetch((url) => {
+    if (url.includes('/branches/main/protection')) {
+      return new Response('{"message":"Not Found"}', { status: 404 });
+    }
+    if (url.includes('/branches/main')) {
+      return json({ name: 'main', commit: { sha: 'abc123' }, protected: false });
+    }
+    if (url.includes('/issues?state=open')) {
+      return json([
+        {
+          number: 5, title: 'Crash on launch', body: null, user: { login: 'a' },
+          labels: [{ name: 'non-blocker' }], created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z', comments: 0,
+        },
+        {
+          number: 6, title: 'Data loss', body: null, user: { login: 'a' },
+          labels: [{ name: 'blocker' }], created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z', comments: 0,
+        },
+      ]);
+    }
+    return releaseReadyStub()(url);
+  });
+  const gh = new GitHub();
+  const report = await fetchReleaseReady(gh, 'o', 'r');
+  const protection = report.checks.find((c) => c.id === 'branch-protection');
+  assert.equal(protection?.status, 'fail');
+  const blockers = report.checks.find((c) => c.id === 'blockers');
+  assert.equal(blockers?.status, 'fail');
+  assert.match(blockers?.detail ?? '', /1 open blocker: #6/);
+  assert.equal(report.ready, false);
 });

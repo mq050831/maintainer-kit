@@ -136,7 +136,7 @@ test('compareToMarkdown reports a tie and flags approximate counts', () => {
   const report: CompareReport = { repos: [a, b], higherHealth: null };
   const md = compareToMarkdown(report);
   assert.match(md, new RegExp(`Both repos score ${a.health.score}/100, a tie`));
-  assert.match(md, /lower bounds/);
+  assert.match(md, /lower bound/);
 });
 
 test('compareToMarkdown handles missing contributors and response times', () => {
@@ -304,6 +304,34 @@ test('fetchCompareSide uses the 1000-item list for open counts when search is un
   assert.equal(s.openIssues, 205);
   assert.equal(s.stale.issues.length, 205);
   assert.ok(s.stale.issues.length <= s.openIssues, 'stale never exceeds open in the table');
+});
+
+test('fetchCompareSide keeps an exact open total when only the closed search fails', async () => {
+  // The open-issues search succeeds with 5,000, but the closed-issues
+  // search 422s. The table must show 5,000 open issues, not the 2-item
+  // list length: a failed closed bucket must not discard an exact open
+  // total.
+  const base = healthStub(true);
+  stubFetch((url) => {
+    if (url.includes('/search/issues')) {
+      const q = new URL(url).searchParams.get('q') ?? '';
+      if (q.includes('type:issue state:open')) return json({ total_count: 5000 });
+      if (q.includes('type:issue state:closed')) {
+        return new Response('{"message":"Validation Failed"}', { status: 422 });
+      }
+      if (q.includes('type:pr state:open')) return json({ total_count: 2 });
+      if (q.includes('type:pr state:closed')) return json({ total_count: 18 });
+      return json({ total_count: 0 });
+    }
+    return base(url);
+  });
+  const gh = new GitHub();
+  const s = await fetchCompareSide(gh, 'octo', 'alpha');
+  assert.equal(s.health.inputs.countsApproximate, true, 'one bucket failed, so the report is approximate');
+  assert.equal(s.health.inputs.openIssuesApproximate, undefined, 'the open-issues bucket succeeded');
+  assert.equal(s.health.inputs.openIssues, 5000);
+  assert.equal(s.openIssues, 5000);
+  assert.equal(s.openPRs, 2);
 });
 
 test('fetchCompareSide honors exempt labels for stale counts', async () => {

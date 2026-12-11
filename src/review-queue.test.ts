@@ -143,6 +143,13 @@ test('reviewQueueToMarkdown handles an empty queue', () => {
   assert.match(reviewQueueToMarkdown([]), /No open pull requests awaiting review/);
 });
 
+test('reviewQueueToMarkdown escapes pipes in titles', () => {
+  const md = reviewQueueToMarkdown(rankReviewQueue([
+    pr({ number: 7, title: 'Fix | break', author: 'bob' }),
+  ], NOW));
+  assert.ok(md.includes('| #7: Fix \\| break | @bob |'));
+});
+
 test('missing diff stats (list-endpoint shape) score 0 for size, never NaN', () => {
   // GitHub's list-PR endpoint returns no additions/deletions/changedFiles;
   // the queue must not produce NaN scores for those items.

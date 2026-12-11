@@ -10,7 +10,7 @@
 // is testable offline; only fetchDiscussions touches the network.
 
 import { GitHub } from './github.js';
-import { formatCount, plural } from './format.js';
+import { escapeTableCell, formatCount, plural } from './format.js';
 
 /** Default number of discussions to scan (newest first). */
 export const DEFAULT_DISCUSSIONS_LIMIT = 50;
@@ -192,7 +192,7 @@ export function discussionsToMarkdown(report: DiscussionReport): string {
     lines.push(`| --- | --- | --- | ---: | --- | --- |`);
     for (const d of report.unanswered) {
       const isStale = report.stale.includes(d);
-      lines.push(`| ${d.number} | ${d.title} | ${d.category} | ${formatCount(d.comments)} | ${d.updatedAt.slice(0, 10)} | ${isStale ? 'stale' : 'waiting'} |`);
+      lines.push(`| ${d.number} | ${escapeTableCell(d.title)} | ${escapeTableCell(d.category)} | ${formatCount(d.comments)} | ${d.updatedAt.slice(0, 10)} | ${isStale ? 'stale' : 'waiting'} |`);
     }
     lines.push(``);
   }

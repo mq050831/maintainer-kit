@@ -73,8 +73,11 @@ export function bucketTrends(
     if (Number.isNaN(ms)) return;
     if (ms < windowStartMs) return;
     // Weeks are counted back from now: index 0 is the oldest week.
+    // A boundary instant belongs to the week starting then, so the
+    // count uses ceil, not floor: an item exactly 1 week before now
+    // starts the current week, it does not end the previous one.
     // Clamp both ends: future-dated items land in the current week.
-    const fromEnd = Math.floor((nowMs - ms) / MS_PER_WEEK);
+    const fromEnd = Math.ceil((nowMs - ms) / MS_PER_WEEK) - 1;
     const index = weeks - 1 - Math.min(Math.max(fromEnd, 0), weeks - 1);
     buckets[index][field] += 1;
   };

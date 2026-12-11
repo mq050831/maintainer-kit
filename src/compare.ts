@@ -67,12 +67,14 @@ export async function fetchCompareSide(
     gh.listCommits(owner, repo),
   ]);
   const health = scoreHealth(inputs);
-  // Open counts: the exact search totals when search worked, else the
-  // lengths of the same 1000-capped lists the stale counts come from.
-  // Using the health inputs' approximate fallback (a 200-item list)
-  // would let the stale count exceed the open count in the same table.
-  const openIssues = inputs.countsApproximate ? issues.length : inputs.openIssues;
-  const openPRs = inputs.countsApproximate ? pulls.length : inputs.openPRs;
+  // Open counts: the exact search totals when that bucket's search
+  // worked, else the lengths of the same 1000-capped lists the stale
+  // counts come from. The exactness is per bucket: a failed closed
+  // search must not discard an exact open total. Using the health
+  // inputs' approximate fallback (a 200-item list) would let the stale
+  // count exceed the open count in the same table.
+  const openIssues = inputs.openIssuesApproximate ? issues.length : inputs.openIssues;
+  const openPRs = inputs.openPRsApproximate ? pulls.length : inputs.openPRs;
   return {
     repo: `${owner}/${repo}`,
     health,
@@ -168,7 +170,7 @@ export function compareToMarkdown(report: CompareReport): string {
   }
   if (a.health.inputs.countsApproximate || b.health.inputs.countsApproximate) {
     lines.push(
-      '> Note: issue/PR counts are lower bounds for at least one repo. The GitHub search API was unavailable for it, so open counts come from the capped list fetch and closed counts are unknown.',
+      '> Note: issue/PR counts are approximate for at least one repo. The GitHub search API was unavailable for it, so any count that fell back to the capped list fetch is a lower bound and closed counts from a failed search are unknown.',
       ``,
     );
   }

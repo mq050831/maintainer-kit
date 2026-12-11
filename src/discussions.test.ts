@@ -87,6 +87,14 @@ test('discussionsToMarkdown renders counts and the unanswered table', () => {
   assert.match(md, /\| 2 \| How do I configure stale thresholds\? \| Q&A \| 2 \| 2026-11-29 \| waiting \|/);
 });
 
+test('discussionsToMarkdown escapes pipes in titles and categories', () => {
+  const report = summarizeDiscussions([
+    discussion({ number: 1, title: 'A | B', category: 'Q|A', updatedAt: '2026-10-20T10:00:00Z' }),
+  ], 30, NOW, 'o/r', 1);
+  const md = discussionsToMarkdown(report);
+  assert.ok(md.includes('| 1 | A \\| B | Q\\|A | 2 | 2026-10-20 | stale |'));
+});
+
 test('discussionsToMarkdown handles no unanswered discussions and disabled repos', () => {
   const empty = summarizeDiscussions([
     discussion({ number: 1, answerChosenAt: '2026-11-28T10:00:00Z' }),

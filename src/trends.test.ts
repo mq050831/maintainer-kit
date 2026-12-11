@@ -94,6 +94,31 @@ test('bucketTrends with no activity returns all-zero buckets', () => {
   ]);
 });
 
+test('bucketTrends puts an item exactly on a week boundary in the week starting then', () => {
+  // NOW is 2026-12-07T12:00:00Z; 8 weeks start 2026-10-12, 10-19,
+  // 10-26, 11-02, 11-09, 11-16, 11-23, 11-30. A boundary instant
+  // belongs to the bucket starting then, not the one ending then.
+  const buckets = bucketTrends(
+    [
+      commit('a', '2026-11-30T12:00:00Z'), // exactly 1 week ago: last bucket
+      commit('b', '2026-11-23T12:00:00Z'), // exactly 2 weeks ago: bucket 6
+      commit('c', '2026-10-12T12:00:00Z'), // exactly 8 weeks ago: bucket 0 (window start)
+      commit('d', '2026-12-07T12:00:00Z'), // exactly now: last bucket
+    ],
+    [],
+    8,
+    NOW,
+  );
+  assert.deepEqual(buckets.map((b) => b.weekStart), [
+    '2026-10-12', '2026-10-19', '2026-10-26', '2026-11-02',
+    '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30',
+  ]);
+  assert.equal(buckets[0].commits, 1, 'window-start boundary lands in the first bucket');
+  assert.equal(buckets[6].commits, 1, '2-week boundary lands in the 2026-11-23 bucket');
+  assert.equal(buckets[7].commits, 2, '1-week boundary and now land in the last bucket');
+  assert.equal(buckets.slice(1, 6).reduce((s, b) => s + b.commits, 0), 0);
+});
+
 // ---------------------------------------------------------------------------
 // Bars and Markdown
 // ---------------------------------------------------------------------------

@@ -57,7 +57,11 @@ export interface GhIssue {
 }
 
 export interface GhCommit {
-  commit: { author: { name: string; date: string } | null };
+  commit: {
+    author: { name: string; date: string } | null;
+    /** Committer instant (when the change landed); absent in some fixtures. */
+    committer?: { name: string; date: string } | null;
+  };
   author: { login: string } | null;
 }
 

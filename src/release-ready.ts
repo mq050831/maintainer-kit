@@ -138,12 +138,16 @@ export function releaseReadyToMarkdown(report: ReleaseReadyReport): string {
 // Live gathering (read-only)
 // ---------------------------------------------------------------------------
 
-/** Labels that mark an issue or PR as a release blocker. */
-export const BLOCKER_LABEL_PATTERN = /blocker/i;
+/** Labels that mark an issue or PR as a release blocker. A label is a blocker when it mentions "blocker" without negating it: `non-blocker`, `unblocker`, and `not-blocker` are not blockers. */
+export function isBlockerLabel(name: string): boolean {
+  return /blocker/i.test(name) && !/non-blocker|unblocker|not[ -]blocker/i.test(name);
+}
 
 interface BranchResponse {
   name: string;
   commit: { sha: string };
+  /** True when the branch is protected by classic branch protection or a ruleset. */
+  protected?: boolean;
 }
 
 interface ContentsEntry {
@@ -162,16 +166,19 @@ async function tryGet<T>(gh: GitHub, path: string): Promise<T | null> {
 }
 
 function isBlocker(item: GhIssue | GhPull): boolean {
-  return (item.labels ?? []).some((l) => BLOCKER_LABEL_PATTERN.test(l.name));
+  return (item.labels ?? []).some((l) => isBlockerLabel(l.name));
 }
 
 /**
  * Gather release-readiness inputs from the GitHub API. Read-only: repo
  * metadata, the default branch head and its combined status, branch
  * protection, the root file listing, open issues/PRs, and (with a
- * version) the tag ref. Branch protection returns 404 when unprotected;
- * any other error (e.g. 403 for a token without permission) leaves the
- * check `unknown` instead of failing the report.
+ * version) the tag ref. The protection endpoint returns 404 both when
+ * the branch is unprotected and when it is protected by a GitHub
+ * ruleset instead of classic branch protection, so on a 404 the
+ * branch response's own `protected` flag (which covers both
+ * mechanisms) decides. Any other error (e.g. 403 for a token without
+ * permission) leaves the check `unknown` instead of failing the report.
  */
 export async function fetchReleaseReady(
   gh: GitHub,
@@ -197,14 +204,18 @@ export async function fetchReleaseReady(
     branchProtected = protection !== null;
   } catch (err) {
     if (err instanceof Error && /GitHub API 404/.test(err.message)) {
-      branchProtected = false; // 404 means no protection configured
+      // 404 means no classic branch protection — but a ruleset may
+      // still protect the branch, and the branch response already
+      // fetched above carries a `protected` flag covering both.
+      branchProtected = branchInfo.protected === true;
     }
     // Any other error (e.g. 403) leaves it null: unknown, not unprotected.
   }
 
   const rootContents = await tryGet<ContentsEntry[]>(gh, `${base}/contents/`);
   const rootNames = new Set((rootContents ?? []).map((e) => e.name.toLowerCase()));
-  const hasChangelog = rootNames.has('changelog.md') || rootNames.has('changelog');
+  const hasChangelog = ['changelog.md', 'changelog', 'changelog.txt', 'changelog.rst', 'changelog.adoc']
+    .some((n) => rootNames.has(n));
 
   const [issues, pulls] = await Promise.all([gh.openIssues(owner, repo), gh.openPulls(owner, repo)]);
   const blockers = [

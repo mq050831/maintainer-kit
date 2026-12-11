@@ -1,12 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GitHub } from './github.js';
 import {
   parseCodeowners,
   matchCodeownerPattern,
   ownersForPath,
   analyzeCodeowners,
   codeownersToMarkdown,
+  fetchCodeownersFile,
+  fetchCodeownersCoverage,
 } from './codeowners.js';
+
+const originalFetch = globalThis.fetch;
+const originalConsoleError = console.error;
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status });
+}
+
+function stubFetch(handler: (url: string, init?: RequestInit) => Response): void {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    return handler(String(input), init);
+  }) as typeof fetch;
+}
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+  console.error = originalConsoleError;
+});
 
 const SAMPLE = `# Team owners
 *.js @js-team
@@ -124,4 +145,67 @@ test('markdown with a file shows the PR table and owner table', () => {
   assert.match(md, /\| #7 \| JS fix \| 2 \| 1 \| @js-team \|/);
   assert.match(md, /\| @js-team \| 1 \|/);
   assert.match(md, /- `README\.md`/);
+});
+
+test('parseCodeowners keeps email owners and still drops bare words', () => {
+  const rules = parseCodeowners('*.go docs@example.com\n*.js not-an-owner\nsrc/ @team docs@example.com\n');
+  assert.deepEqual(rules.map((r) => r.pattern), ['*.go', 'src/']);
+  assert.deepEqual(rules[0].owners, ['docs@example.com']);
+  assert.deepEqual(rules[1].owners, ['@team', 'docs@example.com']);
+  assert.deepEqual(ownersForPath(rules, 'main.go'), ['docs@example.com']);
+});
+
+test('a directory-only pattern does not match a file of the same name', () => {
+  assert.equal(matchCodeownerPattern('docs/', 'docs/guide.md'), true);
+  assert.equal(matchCodeownerPattern('docs/', 'docs'), false);
+  assert.equal(matchCodeownerPattern('docs/', 'src/docs'), false);
+  assert.equal(matchCodeownerPattern('src/auth/', 'src/auth'), false);
+});
+
+test('a backslash escapes the next character instead of wildcarding it', () => {
+  assert.equal(matchCodeownerPattern('\\*.ts', '*.ts'), true);
+  assert.equal(matchCodeownerPattern('\\*.ts', 'a.ts'), false);
+  assert.equal(matchCodeownerPattern('src/\\?.ts', 'src/?.ts'), true);
+  assert.equal(matchCodeownerPattern('src/\\?.ts', 'src/a.ts'), false);
+});
+
+test('a negated character class follows gitignore, not regex', () => {
+  assert.equal(matchCodeownerPattern('src/[!a].ts', 'src/b.ts'), true);
+  assert.equal(matchCodeownerPattern('src/[!a].ts', 'src/a.ts'), false);
+  // `[!a]` means "any character except a", so `!` matches too.
+  assert.equal(matchCodeownerPattern('src/[!a].ts', 'src/!.ts'), true);
+});
+
+test('markdown escapes pipes in PR titles', () => {
+  const rules = parseCodeowners('*.js @js-team\n');
+  const report = analyzeCodeowners(
+    rules,
+    [{ number: 7, title: 'Fix | break', author: 'alice', files: ['app.js'] }],
+    { repo: 'o/r', file: 'CODEOWNERS' },
+  );
+  const md = codeownersToMarkdown(report);
+  assert.ok(md.includes('| #7 | Fix \\| break | 1 | 0 | @js-team |'));
+});
+
+test('fetchCodeownersFile treats non-base64 content as absent with a warning', async () => {
+  stubFetch((url) => {
+    if (url.includes('/contents/.github/CODEOWNERS')) {
+      return json({ content: '%%%', encoding: 'base64' });
+    }
+    throw new Error(`unexpected URL: ${url}`);
+  });
+  const warnings: string[] = [];
+  console.error = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(' '));
+  };
+  const gh = new GitHub();
+  const found = await fetchCodeownersFile(gh, 'o', 'r');
+  assert.equal(found, null);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /not valid base64/);
+});
+
+test('fetchCodeownersCoverage rejects a non-positive limit', async () => {
+  const gh = new GitHub();
+  await assert.rejects(() => fetchCodeownersCoverage(gh, 'o', 'r', { limit: 0 }), /Invalid limit: 0/);
 });

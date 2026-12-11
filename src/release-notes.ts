@@ -41,9 +41,13 @@ function entry(pr: GhPull): string {
  * also have an old commit, which this catches. Callers union the result
  * with the logins from merged PRs and pass that set to `groupPulls`.
  * Commits with no GitHub login (null author) or an unparseable date are
- * skipped: they cannot be attributed to a PR author. The `<=` cutoff
- * matches the PR side, where a PR merged at exactly the tag instant is
- * not counted as merged after it.
+ * skipped: they cannot be attributed to a PR author. Dates use the
+ * committer instant (when the change landed), falling back to the
+ * author date: a commit authored before the tag but merged (rebased or
+ * cherry-picked) after it does not wrongly mark its author as a
+ * previous contributor. The `<=` cutoff matches the PR side, where a
+ * PR merged at exactly the tag instant is not counted as merged
+ * after it.
  */
 export function previousContributorsFromCommits(commits: GhCommit[], sinceDate: string): Set<string> {
   const out = new Set<string>();
@@ -51,7 +55,7 @@ export function previousContributorsFromCommits(commits: GhCommit[], sinceDate: 
   if (Number.isNaN(sinceMs)) return out;
   for (const c of commits) {
     const login = c.author?.login;
-    const date = c.commit?.author?.date;
+    const date = c.commit?.committer?.date ?? c.commit?.author?.date;
     if (!login || !date) continue;
     const ms = Date.parse(date);
     if (Number.isNaN(ms)) continue;
@@ -63,12 +67,19 @@ export function previousContributorsFromCommits(commits: GhCommit[], sinceDate: 
 /** True when a PR is a breaking change: `breaking-change` label, a
  *  conventional-commit `!` marker (feat!/fix!/chore!: …, including a
  *  scope: feat(api)!: …), or a "BREAKING CHANGE" note in the title
- *  or body. */
+ *  or body. A bare mention that denies breaking ("No breaking
+ *  changes", "this is not a breaking change", "non-breaking") is not
+ *  one — unless the same text also carries an explicit
+ *  "BREAKING CHANGE:" marker, which wins. */
 export function isBreakingChange(pr: GhPull): boolean {
   const labels = pr.labels.map((l) => l.name.toLowerCase());
   if (labels.includes('breaking-change') || labels.includes('breaking change')) return true;
   if (/^[\w-]+(\([^)]*\))?!:/.test(pr.title.trim())) return true;
   const text = `${pr.title}\n${pr.body ?? ''}`;
+  if (/BREAKING[ -]CHANGE:/i.test(text)) return true;
+  if (/\bno breaking changes?\b/i.test(text)
+    || /\bnot a breaking change\b/i.test(text)
+    || /non-breaking/i.test(text)) return false;
   return /breaking change/i.test(text);
 }
 

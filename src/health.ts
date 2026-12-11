@@ -40,6 +40,18 @@ export interface HealthInputs {
    */
   countsApproximate?: boolean;
   /**
+   * True when the open-issues total fell back to the capped list
+   * length (the open-issues search failed) while other buckets may
+   * still be exact. Compare uses the exact open total where it
+   * succeeded instead of discarding it for the whole report.
+   */
+  openIssuesApproximate?: boolean;
+  /**
+   * True when the open-PRs total fell back to the capped list length
+   * (the open-PRs search failed) while other buckets may still be exact.
+   */
+  openPRsApproximate?: boolean;
+  /**
    * True when the open issues or PRs list hit the 200-item fetch cap,
    * so stale counts cover only the newest 200 items: a "0 stale"
    * result says nothing about older open items, and any stale share
@@ -448,7 +460,7 @@ export async function fetchHealthInputs(
     type: 'issue' | 'pr',
     state: 'open' | 'closed',
     fallback: number,
-  ): Promise<number> => {
+  ): Promise<{ total: number; approximate: boolean }> => {
     // Qualifiers are space-separated; encode the whole query so spaces
     // become %20 (a literal '+' would be read as part of a qualifier).
     const q = `repo:${owner}/${repo} type:${type} state:${state}`;
@@ -456,7 +468,7 @@ export async function fetchHealthInputs(
       const res = await gh.get<{ total_count: number }>(
         `/search/issues?q=${encodeURIComponent(q)}`,
       );
-      return res.total_count;
+      return { total: res.total_count, approximate: false };
     } catch (err) {
       // A rate limit is transient and actionable (the error names the
       // reset time and the token fix), so it must surface instead of
@@ -465,15 +477,21 @@ export async function fetchHealthInputs(
       // back to the capped list lengths as before.
       if (isRateLimitError(err)) throw err;
       countsApproximate = true;
-      return fallback;
+      return { total: fallback, approximate: true };
     }
   };
-  const [openIssues, closedIssues, openPRs, closedPRs] = await Promise.all([
+  // Each bucket falls back individually: a failed closed-issues search
+  // must not discard an exact open-issues total (compare needs it).
+  const [openIssuesR, closedIssuesR, openPRsR, closedPRsR] = await Promise.all([
     searchCount('issue', 'open', issuesOnly.length),
     searchCount('issue', 'closed', 0),
     searchCount('pr', 'open', openPullList.length),
     searchCount('pr', 'closed', 0),
   ]);
+  const openIssues = openIssuesR.total;
+  const closedIssues = closedIssuesR.total;
+  const openPRs = openPRsR.total;
+  const closedPRs = closedPRsR.total;
 
   // Median first response: newest open issues first (the list endpoint
   // sorts by created desc by default), sample the first N. Compare as
@@ -538,6 +556,8 @@ export async function fetchHealthInputs(
     contributorCommitCounts,
     medianFirstResponseHours,
     countsApproximate: countsApproximate || undefined,
+    openIssuesApproximate: openIssuesR.approximate || undefined,
+    openPRsApproximate: openPRsR.approximate || undefined,
     staleSampleCapped: staleSampleCapped || undefined,
   };
 }

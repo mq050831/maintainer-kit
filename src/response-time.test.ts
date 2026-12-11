@@ -1,11 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GitHub } from './github.js';
 import {
   analyzeResponseTime,
+  fetchResponseTime,
   responseTimeToMarkdown,
   DEFAULT_SLA_HOURS,
   type ResponseTimeItem,
 } from './response-time.js';
+
+const originalFetch = globalThis.fetch;
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status });
+}
+
+function stubFetch(handler: (url: string, init?: RequestInit) => Response): void {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    return handler(String(input), init);
+  }) as typeof fetch;
+}
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 function item(overrides: Partial<ResponseTimeItem> = {}): ResponseTimeItem {
   return {
@@ -137,4 +155,92 @@ test('markdown with no answers says so instead of showing zeroes', () => {
   assert.match(md, /Median first response: n\/a/);
   assert.doesNotMatch(md, /## By label/);
   assert.doesNotMatch(md, /## Still waiting/);
+});
+
+test('an unparseable created date reports an unknown age, not NaNh', () => {
+  const report = analyzeResponseTime(
+    [item({ number: 1, createdAt: 'not-a-date' })],
+    { repo: 'o/r', now: NOW },
+  );
+  assert.equal(report.unansweredItems[0].ageHours, null);
+  const md = responseTimeToMarkdown(report);
+  assert.ok(md.includes('| #1 | issue | Something broke | unknown |'));
+  assert.doesNotMatch(md, /NaN/);
+});
+
+test('markdown escapes pipes in titles and labels', () => {
+  const report = analyzeResponseTime(
+    [
+      item({ number: 1, title: 'a | b', labels: ['x|y'], firstResponseHours: 2, firstResponder: 'bob' }),
+      item({ number: 2, title: 'Fix | break', labels: [] }),
+    ],
+    { repo: 'o/r', now: NOW },
+  );
+  const md = responseTimeToMarkdown(report);
+  assert.ok(md.includes('| x\\|y | 1 | 1 | 2h | 100% |'));
+  assert.ok(md.includes('| #2 | issue | Fix \\| break |'));
+});
+
+// ---------------------------------------------------------------------------
+// Live gathering (stubbed fetch)
+// ---------------------------------------------------------------------------
+
+test('fetchResponseTime skips an invalid early comment and still finds the later valid response', async () => {
+  const nowMs = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  stubFetch((url) => {
+    if (url.includes('/issues?state=all')) {
+      return json([{
+        number: 1, title: 'Skewed thread', body: null, user: { login: 'alice' },
+        labels: [], created_at: iso(nowMs - 2 * 3600e3), updated_at: iso(nowMs - 3600e3), comments: 2,
+      }]);
+    }
+    if (url.includes('/issues/1/comments')) {
+      return json([
+        { user: { login: 'bob' }, created_at: iso(nowMs - 3 * 3600e3) }, // 1h before creation: clock skew
+        { user: { login: 'carol' }, created_at: iso(nowMs - 3600e3) }, // 1h after creation: the response
+      ]);
+    }
+    throw new Error(`unexpected URL: ${url}`);
+  });
+  const gh = new GitHub();
+  const items = await fetchResponseTime(gh, 'o', 'r');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].firstResponseHours, 1);
+  assert.equal(items[0].firstResponder, 'carol');
+});
+
+test('fetchResponseTime sees a PR answered only by a review, and ignores draft reviews', async () => {
+  const nowMs = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  stubFetch((url) => {
+    if (url.includes('/issues?state=all')) {
+      return json([{
+        number: 2, title: 'Reviewed PR', body: null, user: { login: 'alice' },
+        labels: [], created_at: iso(nowMs - 2 * 3600e3), updated_at: iso(nowMs - 3600e3),
+        comments: 0, pull_request: {},
+      }]);
+    }
+    if (url.includes('/issues/2/comments')) return json([]);
+    if (url.includes('/pulls/2/reviews')) {
+      return json([
+        { user: { login: 'erin' }, state: 'PENDING', submitted_at: iso(nowMs - 1.5 * 3600e3) },
+        { user: { login: 'dave' }, state: 'APPROVED', submitted_at: iso(nowMs - 0.5 * 3600e3) },
+      ]);
+    }
+    throw new Error(`unexpected URL: ${url}`);
+  });
+  const gh = new GitHub();
+  const items = await fetchResponseTime(gh, 'o', 'r');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, 'pr');
+  assert.equal(items[0].firstResponseHours, 1.5);
+  assert.equal(items[0].firstResponder, 'dave');
+});
+
+test('fetchResponseTime rejects a non-positive limit or window', async () => {
+  const gh = new GitHub();
+  await assert.rejects(() => fetchResponseTime(gh, 'o', 'r', { limit: 0 }), /Invalid limit: 0/);
+  await assert.rejects(() => fetchResponseTime(gh, 'o', 'r', { limit: -1 }), /Invalid limit: -1/);
+  await assert.rejects(() => fetchResponseTime(gh, 'o', 'r', { windowDays: -1 }), /Invalid windowDays: -1/);
 });

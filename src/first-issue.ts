@@ -8,7 +8,7 @@
 //   + few or no comments (a quiet issue is easier to pick up)
 //   - security labels, very long bodies, many comments, old stale issues
 
-import { plural } from './format.js';
+import { escapeTableCell, plural } from './format.js';
 
 export interface FirstIssueInput {
   number: number;
@@ -146,7 +146,7 @@ export function firstIssuesToMarkdown(list: RankedFirstIssue[]): string {
   lines.push('| --- | --- | ---: | --- |');
   for (const item of list) {
     lines.push(
-      `| ${item.number} | ${item.title} | ${item.score} | ${item.reasons.join('; ')} |`,
+      `| ${item.number} | ${escapeTableCell(item.title)} | ${item.score} | ${item.reasons.join('; ')} |`,
     );
   }
   lines.push('');

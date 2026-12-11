@@ -117,6 +117,37 @@ test('breaking changes detected from label, feat! and BREAKING CHANGE', () => {
   assert.ok(md.indexOf('Breaking changes') < md.indexOf('Features'));
 });
 
+test('a denied breaking change is not breaking, unless an explicit marker wins', () => {
+  const denied = pr(5, 'Tidy up', [], { body: 'No breaking changes here' });
+  const notBreaking = pr(6, 'Tidy up', [], { body: 'this is not a breaking change' });
+  const nonBreaking = pr(7, 'Tidy up', [], { body: 'a non-breaking refactor' });
+  const markerWins = pr(8, 'Change config', [], { body: 'No breaking changes in the old API. BREAKING CHANGE: config keys renamed' });
+  assert.equal(isBreakingChange(denied), false);
+  assert.equal(isBreakingChange(notBreaking), false);
+  assert.equal(isBreakingChange(nonBreaking), false);
+  assert.equal(isBreakingChange(markerWins), true);
+});
+
+test('previousContributorsFromCommits uses the committer date, not the author date', () => {
+  // `heidi` authored before the tag but the change landed (was
+  // committed/merged) after it, so she is not a previous contributor.
+  // `ivan` landed before the tag and is. A commit with no committer
+  // date falls back to the author date.
+  const withCommitter = (login: string, authorDate: string, committerDate: string | null): GhCommit => ({
+    commit: {
+      author: { name: login, date: authorDate },
+      committer: committerDate ? { name: login, date: committerDate } : null,
+    },
+    author: { login },
+  });
+  const set = previousContributorsFromCommits([
+    withCommitter('heidi', '2026-11-15T00:00:00Z', '2026-12-05T00:00:00Z'),
+    withCommitter('ivan', '2026-11-15T00:00:00Z', '2026-11-20T00:00:00Z'),
+    withCommitter('judy', '2026-11-15T00:00:00Z', null),
+  ], '2026-12-01T00:00:00Z');
+  assert.deepEqual([...set].sort(), ['ivan', 'judy']);
+});
+
 test('compare URL built only for real versions', () => {
   const notes = groupPulls('v0.2.0', [pr(1, 'Add dark mode', ['enhancement'])], undefined,
     { since: 'v0.1.0', repoSlug: 'mq050831/maintainer-kit' });
