@@ -7,6 +7,73 @@ on `main`. (No git tags have been published yet. Versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
+## [v0.5.1] - 2026-12-11
+
+Fixes only: all 16 findings from an adversarial review of the v0.5.0
+code, each with a regression test. No new commands; the test suite
+grew from 631 to 655 tests passing offline.
+
+### Fixed
+
+- `response-time`: a PR answered only by a review is now counted as
+  answered. The fetcher reads `/pulls/{n}/reviews` for sampled PRs
+  (draft PENDING reviews are skipped: the author cannot see them) and
+  takes the earliest valid reply across comments and reviews.
+- `response-time`: an early comment with an invalid date (clock skew)
+  no longer hides a later valid response. Candidates are collected
+  and the earliest valid one wins instead of breaking after the first
+  non-author comment.
+- `response-time`: an unparseable `createdAt` reports an unknown age
+  instead of `NaNh` in Markdown and null in JSON with no explanation.
+  Pipes in titles and labels are escaped so table rows stay intact,
+  and the report now says only the first 10 comments (and first 10
+  reviews for PRs) are read per item.
+- `response-time` and `codeowners` gatherers now validate `limit` and
+  `windowDays` like `fetchTrends` validates `weeks`: a non-positive
+  value throws instead of silently sampling nothing.
+- `codeowners`: email owners (`*.go docs@example.com`) are kept
+  instead of dropping the whole rule as uncovered.
+- `codeowners`: a file whose contents are not valid base64 is now
+  treated as absent with a warning. `Buffer.from` never throws on
+  invalid base64, so the old error path was dead code; the content
+  is validated against the base64 alphabet first.
+- `codeowners`: a directory-only pattern (`docs/`) no longer matches
+  a file of the same name, only files under the directory. Backslash
+  escapes now work (`\*` matches a literal `*`), and `[!a]` negates
+  like gitignore instead of matching `a` and not `b`.
+- `release-ready`: a branch protected by a GitHub ruleset is no
+  longer reported as unprotected. The protection endpoint 404s for
+  ruleset protection too, so a 404 now falls back to the branch
+  response's own `protected` flag, which covers both mechanisms.
+- `release-ready`: `non-blocker`, `unblocker`, and `not-blocker`
+  labels no longer count as release blockers.
+- `release-ready`: `CHANGELOG.txt`, `CHANGELOG.rst`, and
+  `CHANGELOG.adoc` at the repo root now count as changelogs.
+- `trends`: an item exactly on a week boundary now lands in the week
+  starting then instead of the week ending then (ceil, not floor).
+- `compare`: exact open totals are kept when only a closed-bucket
+  search fails. Open/closed exactness is now tracked per bucket in
+  `HealthInputs` (`openIssuesApproximate`, `openPRsApproximate`)
+  instead of discarding every exact total once any bucket failed.
+- `release-notes`: "No breaking changes", "this is not a breaking
+  change", and "non-breaking" no longer flag a PR as breaking, unless
+  the same text also carries an explicit `BREAKING CHANGE:` marker.
+- `release-notes`: first-timer detection now compares the committer
+  date (when the change landed), falling back to the author date, so
+  a commit authored before the tag but merged after it no longer
+  wrongly marks its author as a previous contributor.
+- Markdown tables in `discussions`, `first-issue`, and `review-queue`
+  escape pipes in titles and categories too (same bug class as the
+  `response-time` and `codeowners` tables).
+
+### Checked and not a bug
+
+- `release-ready` encodes `/` as `%2F` in branch and tag paths via
+  `encodeURIComponent`. Verified live against api.github.com: a
+  slashed branch (`01-19-Move_next/react-dev-overlay_into_next` in
+  vercel/next.js) returns 200 when requested encoded, so the
+  encoding is fine and nothing was changed.
+
 ## [v0.5.0] - 2026-12-11
 
 The release that adds Discussions triage and fixes 11 correctness

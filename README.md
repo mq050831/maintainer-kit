@@ -324,8 +324,8 @@ The last two releases, at a glance. Full detail is in [CHANGELOG.md](CHANGELOG.m
 
 | Version | Highlights | Tests |
 | --- | --- | --- |
+| v0.5.1 | Fixes only, from adversarial review of the v0.5.0 code: 16 findings fixed. `response-time` now reads PR reviews, so a PR answered only by a review counts as answered, and an invalid early comment no longer hides a later valid response. `release-ready` no longer fails a ruleset-protected branch, `non-blocker` no longer counts as a blocker, and `CHANGELOG.txt` / `.rst` / `.adoc` count as changelogs. `trends` week-boundary items land in the right week. `compare` keeps exact open totals when only a closed search fails. CODEOWNERS email owners are kept, directory patterns no longer match a file of the same name, `\*` escapes and `[!a]` negation follow gitignore, and non-base64 content is treated as absent. Release notes no longer flag "No breaking changes" as breaking, and first-timer detection uses the committer date. Pipes in titles and labels no longer break Markdown tables. | 655 passing offline |
 | v0.5.0 | New command: Discussions triage (`discussions`) via hand-rolled GraphQL (no new dependency; always needs a token), with `demo discussions` fixtures. Demo mode now previews `stale --close` and `triage --close-duplicates` instead of ignoring the flags, and refuses `--comment` / `--write` with the read-only error. 11 correctness fixes: write helpers now send the resolved token (release, duplicate close, and stale close went out unauthenticated with an explicit or env-only token), duplicate closes record `state_reason: duplicate`, and 9 more. Health halves the "0 stale" credit when the stale sample is capped at 200 items. `pr-review` ranks suggested reviewers by files touched. | 631 passing offline |
-| v0.4.0 | Three new commands: first-response SLA tracking (`response-time`), CODEOWNERS coverage of open PRs (`codeowners`), and a release readiness checklist (`release-ready`). 11 correctness fixes: the audit no longer claims Clean when the registry was unreachable, triage no longer stacks old priority labels, dashboard null-user PRs render as ghost, and 8 more. Robustness: clearer errors for non-JSON API responses and unreachable hosts, cache keys now include the API base URL, and `health` fetches first-response comments concurrently. UX: consistent `#` headings, `[PASS]` / `[WARN]` / `[FAIL]` doctor status, thousands separators, singular/plural fixes, and one footer per report. | 590 passing offline |
 
 ## Usage
 
@@ -521,10 +521,10 @@ Monday. If a command breaks, this repo feels it first.
 
 ## Tests
 
-631 tests, `node:test`, no network.
+655 tests, `node:test`, no network.
 
 ```sh
-npm test   # 631 tests, node:test, no network
+npm test   # 655 tests, node:test, no network
 ```
 
 ## Roadmap

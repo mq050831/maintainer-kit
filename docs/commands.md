@@ -140,7 +140,10 @@ output also includes:
 - **Breaking changes**: PRs with the `breaking-change` label, a
   conventional-commit `!` marker (`feat!: …`, `fix!: …`, including the
   scoped form `feat(api)!:`), or a
-  `BREAKING CHANGE` note in the title or body. They stay in their normal
+  `BREAKING CHANGE` note in the title or body. A bare mention that
+  denies breaking ("No breaking changes", "this is not a breaking
+  change") does not count, unless the same text also carries an
+  explicit `BREAKING CHANGE:` marker. They stay in their normal
   group as well.
 - **Contributors**: every unique PR author, in order of first
   appearance. Authors who have never contributed before are called out
@@ -532,7 +535,7 @@ Print the version plus today's maintainer tip (rotates daily).
 
 ```sh
 maintainer-kit --version
-# maintainer-kit 0.5.0
+# maintainer-kit 0.5.1
 # Tip: Close with a reason, not just a click. A one-line explanation prevents the same issue twice.
 ```
 
@@ -660,14 +663,16 @@ maintainer-kit response-time facebook/react --json
 `--days` sets the window: only items created in the last N days count
 (default 30). `--sla-hours` sets the SLA target in hours (default 24).
 `--limit` caps the sample at the N newest items in the window (default
-30), so each item needs one comments call and a busy repo never
-triggers an unbounded walk. "First response" means the first comment
-by someone other than the item's author; a comment by the author (for
-example, adding details) does not count. A bot commenting under its
-own account does count, which the API cannot cheaply distinguish, so
-treat the numbers as a responsiveness signal, not an exact
-human-response time. Items whose first 10 comments are all from the
-author are reported as unanswered rather than guessed at. Read-only.
+30), so each item needs one comments call, plus one reviews call for
+sampled PRs, and a busy repo never triggers an unbounded walk. "First
+response" means the first comment or review by someone other than the
+item's author; a comment by the author (for example, adding details)
+does not count, and neither does a draft (PENDING) review, which the
+author cannot see. A bot commenting under its own account does count,
+which the API cannot cheaply distinguish, so treat the numbers as a
+responsiveness signal, not an exact human-response time. Items whose
+first 10 comments are all from the author are reported as unanswered
+rather than guessed at. Read-only.
 
 ## `codeowners <owner/repo> [--limit <n>]`
 
@@ -683,7 +688,8 @@ maintainer-kit codeowners facebook/react --limit 10 --json
 
 The CODEOWNERS file is read from `.github/CODEOWNERS`, `CODEOWNERS`,
 or `docs/CODEOWNERS`, in that order (the order GitHub checks them).
-Pattern matching follows GitHub's rules: a pattern without a slash
+Owners can be `@user`, `@org/team`, or an email address. Pattern
+matching follows GitHub's rules: a pattern without a slash
 matches the file name anywhere, a leading slash anchors to the repo
 root, a trailing slash matches everything under a directory, `*`
 matches within one directory, `**` matches across directories, and
@@ -710,8 +716,12 @@ one-line detail. The verdict is "ready to release" when no check
 fails; warnings do not block a release but are listed so the
 maintainer can decide. Open blockers are open issues or PRs carrying
 a label matching `blocker` (for example, `blocker` or
-`release-blocker`). A check that cannot be measured reports `warn`
+`release-blocker`); labels that negate it (`non-blocker`,
+`unblocker`, `not-blocker`) do not count. Branch protection counts
+whether it comes from classic branch protection or a GitHub ruleset.
+A check that cannot be measured reports `warn`
 or `unknown` instead of passing or failing silently: no CI status
 on the head commit, and branch protection that cannot be read
 (for example, a token without permission) are both reported that
-way. Read-only.
+way. A CHANGELOG file counts in `.md`, `.txt`, `.rst`, or `.adoc`
+form, or with no extension. Read-only.
