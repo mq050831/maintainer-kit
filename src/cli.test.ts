@@ -41,7 +41,7 @@ function runCli(
 test('--help exits 0 and lists all commands', () => {
   const r = runCli(['--help']);
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'trends', 'compare', 'response-time', 'codeowners', 'release-ready', 'demo', 'motivate']) {
+  for (const cmd of ['pr-review', 'triage', 'release-notes', 'audit', 'stale', 'discussions', 'contributors', 'health', 'first-issue', 'doctor', 'config', 'weekly', 'release', 'dashboard', 'review-queue', 'milestone', 'labels', 'achievements', 'leaderboard', 'trends', 'compare', 'response-time', 'codeowners', 'release-ready', 'demo', 'motivate']) {
     assert.ok(r.stdout.includes(cmd), `--help should list ${cmd}`);
   }
   assert.match(r.stdout, /--token/);
@@ -617,6 +617,8 @@ test('new commands fail fast on bad arguments, before any network use', () => {
     [['labels'], /labels needs <owner\/repo>/],
     [['achievements'], /achievements needs <owner\/repo>/],
     [['leaderboard'], /leaderboard needs <owner\/repo>/],
+    [['discussions'], /discussions needs <owner\/repo>/],
+    [['discussions', 'a/b', 'extra'], /discussions takes exactly/],
     [['labels', 'owner/repo', '--apply'], /--apply needs a GitHub token/],
   ];
   for (const [args, pattern] of cases) {
@@ -710,4 +712,61 @@ test('deps --json prints parseable JSON with the report fields', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('demo triage --close-duplicates shows what would close (read-only)', () => {
+  const plain = runCli(['demo', 'triage']);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(!plain.stdout.includes('Would close as a duplicate'), 'plain demo triage shows no close line');
+  const r = runCli(['demo', 'triage', '--close-duplicates']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Would close as a duplicate of #45/);
+  assert.match(r.stdout, /demo is read-only: nothing was closed/);
+});
+
+test('demo stale --close shows the close plan as a dry run', () => {
+  const r = runCli(['demo', 'stale', '--close']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Stale close \(dry run\)/);
+  assert.match(r.stdout, /Would close/);
+  assert.match(r.stdout, /#48/);
+  assert.match(r.stdout, /Demo is read-only/);
+  const plain = runCli(['demo', 'stale']);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(!plain.stdout.includes('Stale close (dry run)'), 'plain demo stale shows the report, not the close plan');
+});
+
+test('demo refuses write flags with the read-only error', () => {
+  for (const [args, pattern] of [
+    [['demo', 'stale', '--apply'], /demo stale is read-only/],
+    [['demo', 'stale', '--close', '--apply'], /demo stale is read-only/],
+    [['demo', 'pr-review', '--comment'], /demo pr-review is read-only/],
+    [['demo', 'release-notes', '--write', 'CHANGELOG.md'], /demo release-notes is read-only/],
+  ] as const) {
+    const r = runCli([...args]);
+    assert.notEqual(r.status, 0, args.join(' '));
+    assert.match(r.stderr, pattern, args.join(' '));
+  }
+});
+
+test('demo discussions renders the fixture classification', () => {
+  const r = runCli(['demo', 'discussions']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /# Discussions: demo\/maintainer-kit/);
+  assert.match(r.stdout, /Total discussions: 5/);
+  assert.match(r.stdout, /Answerable: 3/);
+  assert.match(r.stdout, /Answered: 1/);
+  assert.match(r.stdout, /Unanswered: 2/);
+  assert.match(r.stdout, /Stale unanswered \(no update in 30 days\): 1/);
+  assert.match(r.stdout, /\| 4 \| Why does triage ignore my custom labels\? \| Q&A \| 1 \| 2026-10-20 \| stale \|/);
+  assert.match(r.stdout, /\| 1 \| How do I configure stale thresholds\? \| Q&A \| 2 \| 2026-11-29 \| waiting \|/);
+  const limited = runCli(['demo', 'discussions', '--limit', '1']);
+  assert.equal(limited.status, 0, limited.stderr);
+  assert.match(limited.stdout, /showing the 1 most recently updated/);
+  const json = runCli(['demo', 'discussions', '--json']);
+  assert.equal(json.status, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout) as { total: number; unanswered: unknown[]; stale: unknown[] };
+  assert.equal(parsed.total, 5);
+  assert.equal(parsed.unanswered.length, 2);
+  assert.equal(parsed.stale.length, 1);
 });

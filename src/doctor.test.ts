@@ -251,3 +251,28 @@ test('checkTokenLive falls back to resources.core and throws on non-200', async 
     },
   );
 });
+
+test('a throwing npmVersion check is a failure, not an exception', async () => {
+  const report = await runDoctorChecks(passingDeps({
+    npmVersion: async () => { throw new Error('boom'); },
+  }));
+  assert.equal(report.ok, false);
+  const npm = report.checks.find((c) => c.name === 'Node.js and npm');
+  assert.equal(npm?.status, 'fail');
+  assert.match(npm?.detail ?? '', /npm check failed/);
+});
+
+test('a throwing config check is a failure, not an exception', async () => {
+  const report = await runDoctorChecks(passingDeps({
+    config: () => { throw new Error('boom'); },
+  }));
+  assert.equal(report.ok, false);
+  const config = report.checks.find((c) => c.name === 'Config file');
+  assert.equal(config?.status, 'fail');
+  assert.match(config?.detail ?? '', /Config check failed/);
+  assert.equal(
+    report.checks.filter((c) => c.name === 'Config file').length,
+    1,
+    'exactly one Config file entry',
+  );
+});

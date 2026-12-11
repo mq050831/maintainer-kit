@@ -8,13 +8,14 @@ import {
   DEMO_COMMANDS, DEMO_DATE, DEMO_PR_NUMBER, DEMO_REPO, demoData, demoHelp,
 } from './demo.js';
 import { rankFirstIssues } from './first-issue.js';
+import { summarizeDiscussions } from './discussions.js';
 import { scoreHealth } from './health.js';
 import { planLabelSync } from './labels.js';
 import { buildLeaderboardFromHistory, leaderboardToMarkdown } from './leaderboard.js';
 import { summarizePull } from './pr-review.js';
 import { groupPulls, notesToMarkdown } from './release-notes.js';
 import { findStale } from './stale.js';
-import { triageIssue } from './triage.js';
+import { findDuplicates, triageIssue } from './triage.js';
 import { weeklyToMarkdown } from './weekly.js';
 
 const NOW = new Date(DEMO_DATE);
@@ -102,8 +103,8 @@ test('health scoring over fixture inputs returns a score in 0..100', () => {
   const report = scoreHealth(d.healthInputs);
   assert.ok(report.score >= 0 && report.score <= 100);
   // Exact score pins the fixture consistency: docs 25 + automation 25
-  // + responsiveness 14 (6h median, 2/7 stale) + community 21.
-  assert.equal(report.score, 85);
+  // + responsiveness 17 (6h median, 2/8 stale) + community 21.
+  assert.equal(report.score, 88);
   assert.equal(report.busFactorRisk, false);
 });
 
@@ -162,6 +163,16 @@ test('triage classifies the fixture issues', () => {
   assert.ok(question.labels.includes('question'));
 });
 
+test('fixture issue #50 is a near-duplicate of #45 above the close threshold', () => {
+  const d = demoData();
+  const issue50 = d.openIssues.find((i) => i.number === 50);
+  assert.ok(issue50, 'fixture #50 exists');
+  const duplicates = findDuplicates(issue50, d.openIssues.filter((o) => o.number !== 50));
+  const match45 = duplicates.find((dup) => dup.number === 45);
+  assert.ok(match45, 'issue #50 matches #45');
+  assert.ok(match45.score >= 0.8, `score ${match45.score} must reach the 0.8 close threshold`);
+});
+
 test('first-issue ranking puts the good-first-issue fixture on top', () => {
   const d = demoData();
   const ranked = rankFirstIssues(d.openIssues, NOW);
@@ -205,7 +216,7 @@ test('weekly digest renders from the fixtures', () => {
     contributorsWindow: 'all time (latest 300 commits)',
   });
   assert.match(md, /# Weekly digest: demo\/maintainer-kit/);
-  assert.match(md, /Overall score: 85\/100/);
+  assert.match(md, /Overall score: 88\/100/);
   assert.match(md, /@alice/);
 });
 
@@ -244,4 +255,15 @@ test('demoHelp describes demo mode', () => {
   assert.match(help, /no network/i);
   assert.match(help, /no token/i);
   assert.match(help, /maintainer-kit demo pr-review/);
+});
+
+test('discussions fixtures classify one stale unanswered question', () => {
+  const d = demoData();
+  assert.equal(d.discussions.length, 5);
+  const report = summarizeDiscussions(d.discussions, 30, NOW, d.repo, d.discussions.length, true);
+  assert.equal(report.total, 5);
+  assert.equal(report.answerable, 3);
+  assert.equal(report.answered, 1);
+  assert.deepEqual(report.unanswered.map((x) => x.number), [1, 4]);
+  assert.deepEqual(report.stale.map((x) => x.number), [4]);
 });

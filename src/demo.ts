@@ -13,6 +13,7 @@ import type { GhCommit, GhFile, GhIssue, GhPull } from './github.js';
 import type { HealthInputs } from './health.js';
 import type { AuditSummary, LicenseSummary, OutdatedSummary } from './audit.js';
 import type { ExistingLabel } from './labels.js';
+import type { DiscussionInput } from './discussions.js';
 
 /** The fictional repo the demo pretends to work on. */
 export const DEMO_REPO = 'demo/maintainer-kit';
@@ -56,6 +57,10 @@ export interface DemoData {
   licenses: LicenseSummary;
   /** Labels already on the fixture repo — the labels-sync input. */
   existingLabels: ExistingLabel[];
+  /** Discussions, newest first — the discussions input. One unanswered
+   *  and stale (#4), one unanswered and fresh (#1), one answered (#5),
+   *  and two non-answerable (#2, #3). */
+  discussions: DiscussionInput[];
   /** Logins who contributed before sinceTag (carol is the first-timer). */
   previousContributors: string[];
 }
@@ -181,6 +186,9 @@ export function demoData(): DemoData {
     issue(47, 'Typo in README quick start', 'The quick-start example shows `maintainer-kit health` with the repo and flags swapped.', 'dave', ['documentation', 'good-first-issue'], '2026-11-27T11:20:00Z', '2026-11-28T08:00:00Z', 1),
     issue(48, 'Slow triage on large repos', 'Triage takes minutes on repos with 1000 open issues.', 'alice', ['performance'], '2026-09-10T10:00:00Z', '2026-09-15T10:00:00Z', 12),
     issue(49, 'CVE-2026-12345 in bundled dependency', 'The bundled lodash version is affected by a prototype pollution CVE.', 'bob', ['security'], '2026-11-30T07:30:00Z', '2026-11-30T07:30:00Z', 3),
+    // Near-duplicate of #45 (same tokens minus 'when'): the demo for
+    // `triage --close-duplicates` needs a pair above the 0.8 threshold.
+    issue(50, 'Crash on startup: empty .maintainerkit.json', 'Same crash as reported before: the app crashes at startup when the config file is empty.', 'dave', ['bug'], '2026-11-30T09:15:00Z', '2026-11-30T10:00:00Z', 0),
   ];
 
   // 12 commits: alice 6, bob 3, carol 2, dave 1 — matching
@@ -235,7 +243,7 @@ export function demoData(): DemoData {
     ],
   };
 
-  // Counts match the fixtures: 5 open issues (1 stale at 30 days:
+  // Counts match the fixtures: 6 open issues (1 stale at 30 days:
   // #48, last updated 2026-09-15), 2 open PRs (1 stale at 14 days:
   // #51, last updated 2026-11-10), 12 commits split 6/3/2/1.
   const healthInputs: HealthInputs = {
@@ -247,7 +255,7 @@ export function demoData(): DemoData {
     ciWorkflows: ['ci.yml', 'release.yml'],
     hasIssueTemplates: true,
     hasPrTemplate: true,
-    openIssues: 5,
+    openIssues: 6,
     closedIssues: 38,
     openPRs: 2,
     closedPRs: 41,
@@ -321,6 +329,18 @@ export function demoData(): DemoData {
     { name: 'enhancement', color: '000000', description: 'New feature or request' },
   ];
 
+  // Newest first (the live query orders by updatedAt desc): #1
+  // unanswered and fresh, #5 answered, #3 and #2 non-answerable, #4
+  // unanswered and stale (last updated 2026-10-20, over 30 days before
+  // DEMO_DATE).
+  const discussions: DiscussionInput[] = [
+    { number: 1, title: 'How do I configure stale thresholds?', category: 'Q&A', answerable: true, createdAt: '2026-11-28T10:00:00Z', updatedAt: '2026-11-29T10:00:00Z', author: 'carol', comments: 2, answerChosenAt: null },
+    { number: 5, title: 'How do I add a new command?', category: 'Q&A', answerable: true, createdAt: '2026-11-15T10:00:00Z', updatedAt: '2026-11-28T10:00:00Z', author: 'carol', comments: 3, answerChosenAt: '2026-11-28T10:00:00Z' },
+    { number: 3, title: 'Release v0.4.0 is out', category: 'Announcements', answerable: false, createdAt: '2026-11-26T10:00:00Z', updatedAt: '2026-11-26T10:00:00Z', author: 'bob', comments: 0, answerChosenAt: null },
+    { number: 2, title: 'Roadmap for v0.5?', category: 'General', answerable: false, createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-25T10:00:00Z', author: 'alice', comments: 5, answerChosenAt: null },
+    { number: 4, title: 'Why does triage ignore my custom labels?', category: 'Q&A', answerable: true, createdAt: '2026-10-15T10:00:00Z', updatedAt: '2026-10-20T10:00:00Z', author: 'dave', comments: 1, answerChosenAt: null },
+  ];
+
   return {
     repo: DEMO_REPO,
     version: DEMO_VERSION,
@@ -335,6 +355,7 @@ export function demoData(): DemoData {
     outdated,
     licenses,
     existingLabels,
+    discussions,
     previousContributors: ['alice', 'bob', 'dave'],
   };
 }
@@ -353,6 +374,7 @@ export const DEMO_COMMANDS: string[] = [
   'maintainer-kit demo labels',
   'maintainer-kit demo achievements',
   'maintainer-kit demo leaderboard',
+  'maintainer-kit demo discussions',
   'maintainer-kit demo dashboard',
 ];
 
@@ -374,6 +396,7 @@ export function demoHelp(): string {
     'Notes:',
     '- demo pr-review reviews PR #42 by default; pass a number to review another fixture PR.',
     '- demo labels shows the label-sync plan (dry run) for the default config labels.',
+    '- demo stale --close shows the close plan (dry run); demo triage --close-duplicates shows what would close.',
     '- demo never writes anything and never contacts GitHub.',
   ].join('\n');
 }

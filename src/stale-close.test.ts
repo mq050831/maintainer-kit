@@ -214,3 +214,25 @@ test('when the comment post fails, the item is not closed', async () => {
   assert.equal(calls.length, 1, 'only the comment POST was attempted');
   assert.equal(calls[0].init?.method, 'POST');
 });
+
+test('closeStaleItem with an explicit token sends it on both calls (no instance token)', async () => {
+  await withoutEnvTokens(async () => {
+    stubFetch((_url, init) => {
+      if (init?.method === 'POST') {
+        return json({ id: 77, html_url: 'https://example.invalid/c/77', body: 'stale' });
+      }
+      if (init?.method === 'PATCH') return json({ state: 'closed' });
+      throw new Error(`unexpected method ${init?.method}`);
+    });
+    const gh = new GitHub(); // no instance token
+    const target: StaleCloseTarget = { number: 2, title: 'Old bug', daysStale: 90, kind: 'issue', thresholdDays: 30 };
+    await closeStaleItem(gh, 'o', 'r', target, 'tok_explicit_stale');
+    assert.equal(calls.length, 2);
+    for (const c of calls) {
+      assert.equal(
+        (c.init?.headers as Record<string, string>).Authorization,
+        'Bearer tok_explicit_stale',
+      );
+    }
+  });
+});

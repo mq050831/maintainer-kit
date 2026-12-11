@@ -153,3 +153,19 @@ test('missing diff stats (list-endpoint shape) score 0 for size, never NaN', () 
   assert.ok(ranked[0].score >= 0);
   assert.ok(!ranked[0].reasons.some((r) => r.includes('NaN')));
 });
+
+test('a dismissed approval is not ready to merge', () => {
+  const ranked = rankReviewQueue([
+    pr({ reviews: [{ state: 'APPROVED' }, { state: 'DISMISSED' }] }),
+  ], NOW);
+  // 1d old (+1) + 1d untouched (+1) + 0 size + 8 dismissed = 10. The old
+  // code ignored DISMISSED and kept the -20 "approved" score.
+  assert.equal(ranked[0].score, 10);
+  assert.ok(ranked[0].reasons.some((r) => r.includes('approval dismissed')));
+  // A re-approval after the dismissal counts again.
+  const reapproved = rankReviewQueue([
+    pr({ reviews: [{ state: 'APPROVED' }, { state: 'DISMISSED' }, { state: 'APPROVED' }] }),
+  ], NOW);
+  assert.equal(reapproved[0].score, 0);
+  assert.ok(reapproved[0].reasons.some((r) => r.includes('approved: ready to merge')));
+});

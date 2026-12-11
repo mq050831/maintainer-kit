@@ -183,3 +183,25 @@ test('achievementsToMarkdown renders a table and handles empty input', () => {
   assert.match(empty, /Total contributors with achievements: 0/);
   assert.match(empty, /No achievements earned yet/);
 });
+
+test('streak keeper uses UTC days, not the date as written', () => {
+  // Seven commits on consecutive local dates 2026-01-01..07, at
+  // 01:00+02:00 / 23:30+02:00. In UTC they fall on Dec 31, Jan 2, Jan 2,
+  // Jan 4, Jan 4, Jan 6, Jan 6 — no 7-day UTC run, so no streak. The old
+  // code sliced the date as written and awarded the streak.
+  const offset = [
+    '2026-01-01T01:00:00+02:00',
+    '2026-01-02T23:30:00+02:00',
+    '2026-01-03T01:00:00+02:00',
+    '2026-01-04T23:30:00+02:00',
+    '2026-01-05T01:00:00+02:00',
+    '2026-01-06T23:30:00+02:00',
+    '2026-01-07T01:00:00+02:00',
+  ].map((d) => commit('alice', d));
+  assert.ok(!ids('alice', offset).includes('streak-keeper'));
+  // Same local days at 10:00+02:00 are 08:00 UTC on the same days, so
+  // the streak is genuinely 7 consecutive UTC days and still counts.
+  const utcAligned = Array.from({ length: 7 }, (_, i) =>
+    commit('alice', `2026-12-0${i + 1}T10:00:00+02:00`));
+  assert.ok(ids('alice', utcAligned).includes('streak-keeper'));
+});

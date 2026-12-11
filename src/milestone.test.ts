@@ -107,3 +107,16 @@ test('milestoneToMarkdown renders a milestone with no due date', () => {
   const md = milestoneToMarkdown(summarizeMilestone(milestone(), NOW));
   assert.match(md, /No due date\./);
 });
+
+test('overdue by less than a day does not say "Overdue by 1 day"', () => {
+  const r = summarizeMilestone(milestone({ dueOn: '2026-12-08T11:00:00Z' }), NOW);
+  assert.equal(r.dueStatus, 'overdue');
+  assert.equal(r.daysToDue, 0);
+  assert.match(milestoneToMarkdown(r), /Overdue by less than a day\./);
+});
+
+test('overdue by 25 hours is 1 day, not 2', () => {
+  const r = summarizeMilestone(milestone({ dueOn: '2026-12-07T11:00:00Z' }), NOW);
+  assert.equal(r.daysToDue, -1);
+  assert.match(milestoneToMarkdown(r), /Overdue by 1 day\./);
+});

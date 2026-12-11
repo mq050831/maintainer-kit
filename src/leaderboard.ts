@@ -92,7 +92,10 @@ export function buildLeaderboard(activity: LeaderboardActivity[], since?: string
  * (same CommitInput / GhPull shapes as achievements.ts). Only merged
  * PRs (merged_at non-null) count. `reviewsByLogin` maps a login to the
  * number of PR reviews they did. If `since` is given, commits and PRs
- * before it are ignored. Sorted by points desc, then login asc.
+ * before it are ignored. Reviews carry no dates, so they cannot be
+ * windowed: with `since` set, review points are excluded entirely
+ * (otherwise all-time review counts would put people on a windowed
+ * board they had no activity in). Sorted by points desc, then login asc.
  */
 export function buildLeaderboardFromHistory(
   commits: CommitInput[],
@@ -130,8 +133,12 @@ export function buildLeaderboardFromHistory(
     if (!login) continue;
     bump(login, 'prs');
   }
-  // Review-only contributors still appear on the board.
-  if (reviewsByLogin) {
+  // Review-only contributors still appear on the board — but only
+  // when there is no `since` window: review counts carry no dates, so
+  // with a window they would be all-time points on a windowed board.
+  // (buildLeaderboard's per-login activity is different: its review
+  // counts are windowed by lastActive there.)
+  if (reviewsByLogin && sinceMs === null) {
     for (const login of Object.keys(reviewsByLogin)) {
       if (!counts.has(login)) counts.set(login, { commits: 0, prs: 0 });
     }
@@ -139,7 +146,7 @@ export function buildLeaderboardFromHistory(
 
   const board: LeaderboardEntry[] = [];
   for (const [login, c] of counts) {
-    board.push(toEntry(login, c.commits, c.prs, reviewsByLogin?.[login] ?? 0));
+    board.push(toEntry(login, c.commits, c.prs, sinceMs === null ? (reviewsByLogin?.[login] ?? 0) : 0));
   }
   return sortBoard(board);
 }

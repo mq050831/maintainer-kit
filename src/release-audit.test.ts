@@ -285,6 +285,25 @@ test('license scan reports unavailable without node_modules', () => {
   }
 });
 
+test('license scan flags parenthesised non-permissive expressions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-licenses-paren-'));
+  try {
+    const pkg = (name: string, license: string) => {
+      mkdirSync(join(dir, 'node_modules', name), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, license }));
+    };
+    pkg('a', '(GPL-3.0 OR MIT)');
+    pkg('b', '(GPL-3.0)');
+    pkg('c', 'MIT OR Apache-2.0');
+    const s = scanLicenses(dir);
+    // The old check never matched the '(' on the first alternative, so
+    // both GPL packages slipped through as permissive.
+    assert.deepEqual(s.nonPermissive, ['a', 'b']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('outdated parser separates major from minor', () => {
   const s = parseOutdated({
     typescript: { current: '4.9.5', wanted: '4.9.5', latest: '5.9.0' },
@@ -320,14 +339,18 @@ test('a PR by a deleted (null-user) author does not throw', () => {
   assert.ok(notes.features[0].includes('@ghost'));
 });
 
-test('outdated parser tolerates missing fields without throwing or leaking undefined', () => {
+test('outdated parser skips entries with no current or latest version', () => {
   const s = parseOutdated({
     bare: {},
     partial: { current: '1.0.0' },
+    complete: { current: '1.0.0', wanted: '1.0.0', latest: '2.0.0' },
   });
-  assert.equal(s.count, 2);
-  assert.deepEqual(s.major, [{ name: 'partial', current: '1.0.0', wanted: '', latest: '' }]);
-  assert.deepEqual(s.minor, [{ name: 'bare', current: '', wanted: '', latest: '' }]);
+  // An entry with no current or latest version is unclassifiable, not
+  // outdated: the old code coerced the missing field to '' and filed
+  // it as a major or minor update.
+  assert.equal(s.count, 1);
+  assert.deepEqual(s.major, [{ name: 'complete', current: '1.0.0', wanted: '1.0.0', latest: '2.0.0' }]);
+  assert.deepEqual(s.minor, []);
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
 });
 

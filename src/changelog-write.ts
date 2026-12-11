@@ -27,10 +27,12 @@ export function hasChangelogVersion(content: string, version: string): boolean {
   // After the version must come ']', whitespace, '-', or end of line —
   // a plain \b would let "1.0" match "## [1.0.0]". The brackets must
   // also match as a pair, so a prerelease heading "## [v0.2.0-beta]"
-  // does not count as version "v0.2.0" (the bare form has no '[' to
-  // consume, and the bracketed form needs its closing ']').
+  // does not count as version "v0.2.0". The bare form may not be
+  // followed by '-' either: "## 1.0.0-beta" is a prerelease heading, not
+  // version "1.0.0" (the bare alternative used to accept the '-' and
+  // block the release).
   const v = escapeRegExp(version);
-  const re = new RegExp(`^##\\s+(?:\\[${v}\\]|${v})(?:\\s|-|$)`, 'm');
+  const re = new RegExp(`^##\\s+(?:\\[${v}\\](?:\\s|-|$)|${v}(?:\\s|$))`, 'm');
   return re.test(content);
 }
 

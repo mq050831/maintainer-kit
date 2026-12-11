@@ -311,14 +311,20 @@ export class GitHub {
     }
   }
 
-  private headers(extra: Record<string, string> = {}): Record<string, string> {
+  private headers(extra: Record<string, string> = {}, tokenOverride?: string): Record<string, string> {
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'maintainer-kit',
       'X-GitHub-Api-Version': '2022-11-28',
       ...extra,
     };
-    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    // A per-call token (the resolved write token) wins over the
+    // instance token: write helpers resolve explicit > instance > env,
+    // and the resolved token must be the one the request carries. Without
+    // this, an explicit or env-only token was checked but never sent on
+    // PATCH/POST, so the write went out unauthenticated and failed 401.
+    const token = tokenOverride ?? this.token;
+    if (token) headers.Authorization = `Bearer ${token}`;
     return headers;
   }
 
@@ -373,12 +379,17 @@ export class GitHub {
     return data;
   }
 
-  async patch<T>(path: string, body: unknown): Promise<T> {
+  /**
+   * PATCH with an optional per-call token override (see headers):
+   * write helpers pass the resolved write token so the request carries
+   * exactly the token that was checked, not just the instance token.
+   */
+  async patch<T>(path: string, body: unknown, token?: string): Promise<T> {
     const res = await this.fetchWithTimeout(
       `${this.baseUrl}${path}`,
       {
         method: 'PATCH',
-        headers: this.headers({ 'Content-Type': 'application/json' }),
+        headers: this.headers({ 'Content-Type': 'application/json' }, token),
         body: JSON.stringify(body),
       },
       path,
@@ -387,18 +398,61 @@ export class GitHub {
     return parseJsonResponse<T>(res, path);
   }
 
-  async post<T>(path: string, body: unknown): Promise<T> {
+  /**
+   * POST with an optional per-call token override (see headers).
+   */
+  async post<T>(path: string, body: unknown, token?: string): Promise<T> {
     const res = await this.fetchWithTimeout(
       `${this.baseUrl}${path}`,
       {
         method: 'POST',
-        headers: this.headers({ 'Content-Type': 'application/json' }),
+        headers: this.headers({ 'Content-Type': 'application/json' }, token),
         body: JSON.stringify(body),
       },
       path,
     );
     if (!res.ok) await this.throwForError(res, path);
     return parseJsonResponse<T>(res, path);
+  }
+
+  /**
+   * Run a GitHub GraphQL query (built-in fetch, no dependency). The
+   * GraphQL API always requires a token: the call fails fast without
+   * one, before any request. A 200 with an `errors` array rejects with
+   * the first error message; a rate-limit error is reported the same
+   * way as the REST client's (so isRateLimitError recognises it).
+   * The endpoint is the instance base URL plus /graphql, so a custom
+   * base URL (test server, GitHub Enterprise) applies here too.
+   */
+  async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+    const path = '/graphql';
+    if (!this.token) {
+      throw new Error(
+        'GitHub GraphQL needs a token: pass --token <token> or set GITHUB_TOKEN (or GH_TOKEN). The GraphQL API does not accept unauthenticated requests.',
+      );
+    }
+    const res = await this.fetchWithTimeout(
+      `${this.baseUrl}${path}`,
+      {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ query, variables }),
+      },
+      path,
+    );
+    if (!res.ok) await this.throwForError(res, path);
+    const body = await parseJsonResponse<{ data?: T; errors?: { message: string }[] }>(res, path);
+    if (body.errors && body.errors.length > 0) {
+      const message = body.errors[0].message;
+      if (/rate limit/i.test(message)) {
+        throw new Error(`GitHub API rate limit hit for ${path}: ${message}. Set a GitHub token via --token or GITHUB_TOKEN to raise the limit.`);
+      }
+      throw new Error(`GitHub GraphQL error for ${path}: ${message}`);
+    }
+    if (body.data === undefined) {
+      throw new Error(`GitHub GraphQL returned no data for ${path}.`);
+    }
+    return body.data;
   }
 
   /**

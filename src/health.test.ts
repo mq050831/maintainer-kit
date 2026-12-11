@@ -512,3 +512,73 @@ test('fetchHealthInputs fetches first-response comments concurrently, not one at
   assert.equal(maxInFlight, 2, 'both comment fetches overlapped');
   assert.equal(inputs.medianFirstResponseHours, 2, 'median still computed from both samples');
 });
+
+test('a capped stale sample earns half the "0 stale" credit', () => {
+  const capped = scoreHealth(baseInputs({
+    openIssues: 5000,
+    closedIssues: 5000,
+    staleIssues: 0,
+    stalePRs: 0,
+    medianFirstResponseHours: 2,
+    staleSampleCapped: true,
+  }));
+  const full = scoreHealth(baseInputs({
+    openIssues: 5000,
+    closedIssues: 5000,
+    staleIssues: 0,
+    stalePRs: 0,
+    medianFirstResponseHours: 2,
+  }));
+  // 15 (fast response) + 5 (capped sample) = 20, vs 15 + 10 = 25 uncapped.
+  assert.equal(capped.areas.responsiveness.score, 20);
+  assert.equal(full.areas.responsiveness.score, 25);
+  assert.match(capped.areas.responsiveness.notes.join(' '), /newest 200 open items/);
+});
+
+test('a capped stale sample notes the stale share is a lower bound', () => {
+  const report = scoreHealth(baseInputs({
+    openIssues: 5000,
+    closedIssues: 5000,
+    staleIssues: 10,
+    medianFirstResponseHours: 2,
+    staleSampleCapped: true,
+  }));
+  assert.match(report.areas.responsiveness.notes.join(' '), /lower bound/);
+});
+
+test('fetchHealthInputs flags a capped stale sample', async () => {
+  stubFetch((url) => {
+    if (url.includes('/readme') || url.includes('/license')) {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (url.includes('/contents/')) return new Response('Not Found', { status: 404 });
+    if (url.includes('/search/issues')) {
+      const q = new URL(url).searchParams.get('q') ?? '';
+      if (q.includes('type:issue state:open')) return json({ total_count: 5000 });
+      if (q.includes('type:issue state:closed')) return json({ total_count: 4000 });
+      if (q.includes('type:pr state:open')) return json({ total_count: 300 });
+      if (q.includes('type:pr state:closed')) return json({ total_count: 200 });
+      return json({ total_count: 0 });
+    }
+    if (url.includes('/issues?state=open')) {
+      // Two full 100-item pages: the fetch cap is hit, so the sample is
+      // capped even though search says 5000 are open.
+      return json(Array.from({ length: 100 }, (_, i) => ({
+        number: i + 1, title: `issue ${i + 1}`, body: null, user: { login: 'a' },
+        labels: [], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-07T00:00:00Z',
+      })));
+    }
+    if (url.includes('/pulls?state=open')) return json([]);
+    if (url.includes('/comments')) return json([]);
+    if (url.includes('/commits')) return json([]);
+    throw new Error(`unexpected URL: ${url}`);
+  });
+
+  const gh = new GitHub();
+  const inputs = await fetchHealthInputs(gh, 'o', 'r');
+  assert.equal(inputs.staleSampleCapped, true);
+  assert.equal(inputs.staleIssues, 0, 'the newest 200 are all fresh');
+  assert.equal(inputs.openIssues, 5000, 'exact total still comes from search');
+  const report = scoreHealth(inputs);
+  assert.match(report.areas.responsiveness.notes.join(' '), /newest 200 open items/);
+});

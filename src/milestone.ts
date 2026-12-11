@@ -22,7 +22,9 @@ export interface MilestoneReport {
   closedCount: number;
   dueStatus: 'on-track' | 'due-soon' | 'overdue' | 'no-due-date';
   /** Whole days until the due date (negative when overdue), or null
-   *  when there is no due date (or it is unparseable). */
+   *  when there is no due date (or it is unparseable). For an overdue
+   *  milestone this counts whole days elapsed since the due date, so
+   *  0 means overdue by less than a day (not "1 day"). */
   daysToDue: number | null;
 }
 
@@ -47,10 +49,20 @@ export function summarizeMilestone(m: MilestoneInput, now: Date = new Date()): M
   if (m.dueOn) {
     const dueMs = new Date(m.dueOn).getTime();
     if (!Number.isNaN(dueMs)) {
-      daysToDue = Math.floor((dueMs - now.getTime()) / MS_PER_DAY);
-      if (daysToDue < 0) dueStatus = 'overdue';
-      else if (daysToDue <= DUE_SOON_DAYS) dueStatus = 'due-soon';
-      else dueStatus = 'on-track';
+      const diffMs = dueMs - now.getTime();
+      if (diffMs < 0) {
+        // Overdue days count whole days elapsed, not floor of the
+        // negative difference: Math.floor(-1h / 1d) is -1, which used to
+        // render "Overdue by 1 day" for a milestone one hour late.
+        // 0 means overdue by less than a day. (The ternary avoids -0:
+        // -Math.floor(0.04) is -0, which strict equality rejects.)
+        const elapsed = Math.floor(-diffMs / MS_PER_DAY);
+        daysToDue = elapsed === 0 ? 0 : -elapsed;
+        dueStatus = 'overdue';
+      } else {
+        daysToDue = Math.floor(diffMs / MS_PER_DAY);
+        dueStatus = daysToDue <= DUE_SOON_DAYS ? 'due-soon' : 'on-track';
+      }
     }
   }
 
@@ -65,7 +77,9 @@ export function milestoneToMarkdown(report: MilestoneReport): string {
     report.dueStatus === 'no-due-date'
       ? 'No due date.'
       : report.dueStatus === 'overdue'
-        ? `Overdue by ${days} ${plural(days, 'day')}.`
+        ? days === 0
+          ? 'Overdue by less than a day.'
+          : `Overdue by ${days} ${plural(days, 'day')}.`
         : report.dueStatus === 'due-soon'
           ? `Due in ${days} ${plural(days, 'day')}. Due soon.`
           : `Due in ${days} ${plural(days, 'day')}. On track.`;

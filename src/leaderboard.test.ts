@@ -123,3 +123,18 @@ test('leaderboardToMarkdown renders a ranked table and handles empty input', () 
   assert.match(empty, /Total contributors: 0/);
   assert.match(empty, /No activity in this window/);
 });
+
+test('buildLeaderboardFromHistory with since excludes review points (no dates on reviews)', () => {
+  const board = buildLeaderboardFromHistory(
+    [commit('alice', '2026-12-02T10:00:00Z'), commit('bob', '2020-01-01T10:00:00Z')],
+    [pr('alice', '2026-12-03T10:00:00Z'), pr('bob', '2020-01-01T10:00:00Z')],
+    { alice: 10, carol: 10 },
+    '2026-12-01T00:00:00Z',
+  );
+  // alice: 1 commit + 1 merged PR + 0 reviews (excluded in a window) = 6
+  // bob: pre-window activity excluded entirely
+  // carol: review-only, no dated activity in the window, so absent
+  assert.deepEqual(board.map((e) => e.login), ['alice']);
+  assert.equal(board[0].points, 6);
+  assert.equal(board[0].reviews, 0);
+});

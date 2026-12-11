@@ -87,5 +87,5 @@ export async function createRelease(
     body: plan.body,
     draft: false,
     prerelease: false,
-  });
+  }, resolved);
 }

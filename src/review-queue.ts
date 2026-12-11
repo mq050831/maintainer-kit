@@ -33,6 +33,8 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 //   reviews  = +15 no reviews yet
 //            | +8 only comments, no decision yet
 //            | +5 latest decision is CHANGES_REQUESTED
+//            | +8 latest decision is DISMISSED (approval revoked, needs
+//                 a fresh review)
 //            | -20 latest decision is APPROVED (ready to merge, lowest urgency)
 //   checks   = +12 failing checks, +2 pending checks, 0 otherwise
 // Ordering is score desc, then PR number asc (ties: the older PR first).
@@ -81,10 +83,13 @@ export function rankReviewQueue(items: ReviewQueueInput[], now: Date = new Date(
 
     const reviews = item.reviews ?? [];
     // GitHub returns reviews oldest first, so the last decisive review
-    // (APPROVED / CHANGES_REQUESTED) is the current state; COMMENTED
-    // reviews never decide.
+    // is the current state; COMMENTED reviews never decide. DISMISSED
+    // is decisive too: it revokes the approval it follows, so a PR
+    // whose latest review is DISMISSED is not "ready to merge" — it
+    // needs a fresh review. The old code only recognised APPROVED /
+    // CHANGES_REQUESTED, so a dismissed approval kept the -20.
     const decisive = [...reviews].reverse().find(
-      (r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED',
+      (r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED' || r.state === 'DISMISSED',
     );
     if (reviews.length === 0) {
       score += 15;
@@ -95,6 +100,9 @@ export function rankReviewQueue(items: ReviewQueueInput[], now: Date = new Date(
     } else if (decisive?.state === 'CHANGES_REQUESTED') {
       score += 5;
       reasons.push('changes requested (+5)');
+    } else if (decisive?.state === 'DISMISSED') {
+      score += 8;
+      reasons.push('approval dismissed: needs a fresh review (+8)');
     } else {
       score += 8;
       reasons.push('commented, no review decision yet (+8)');

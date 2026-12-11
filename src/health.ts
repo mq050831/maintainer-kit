@@ -39,6 +39,14 @@ export interface HealthInputs {
    * closure rate as unknown rather than 0% in that case.
    */
   countsApproximate?: boolean;
+  /**
+   * True when the open issues or PRs list hit the 200-item fetch cap,
+   * so stale counts cover only the newest 200 items: a "0 stale"
+   * result says nothing about older open items, and any stale share
+   * is a lower bound. The scorer halves the "0 stale" credit in that
+   * case instead of awarding full points for an unscanned backlog.
+   */
+  staleSampleCapped?: boolean;
 }
 
 export interface AreaScore {
@@ -162,8 +170,15 @@ function scoreResponsiveness(input: HealthInputs): AreaScore {
   } else {
     const ratio = staleTotal / openTotal;
     if (staleTotal === 0) {
-      score += 10;
-      notes.push('No stale open issues or PRs (+10).');
+      if (input.staleSampleCapped) {
+        // Only the newest 200 open items were scanned: "0 stale" is
+        // a partial result, not proof the whole backlog is fresh.
+        score += 5;
+        notes.push('No stale items in the newest 200 open items (+5). The full open backlog was not scanned.');
+      } else {
+        score += 10;
+        notes.push('No stale open issues or PRs (+10).');
+      }
     } else if (ratio <= 0.1) {
       score += 8;
       notes.push(`${staleTotal} of ${openTotal} open items stale (${Math.round(ratio * 100)}%) (+8).`);
@@ -175,6 +190,9 @@ function scoreResponsiveness(input: HealthInputs): AreaScore {
       notes.push(`${staleTotal} of ${openTotal} open items stale (${Math.round(ratio * 100)}%) (+2).`);
     } else {
       notes.push(`${staleTotal} of ${openTotal} open items stale (${Math.round(ratio * 100)}%) (+0).`);
+    }
+    if (input.staleSampleCapped && staleTotal > 0) {
+      notes.push('Stale counts cover only the newest 200 open items, so the stale share is a lower bound.');
     }
   }
   return area(score, notes);
@@ -401,10 +419,17 @@ export async function fetchHealthInputs(
 
   // Open issues/PRs for stale counts and the first-response sample.
   // Capped at 2 pages (200 items) each — never an unbounded walk.
+  // When either list hits the cap, the stale counts cover only the
+  // newest 200 items: flag it so the scorer does not award full
+  // "0 stale" credit for an unscanned backlog.
+  const STALE_SAMPLE_PAGES = 2;
+  const STALE_SAMPLE_CAP = STALE_SAMPLE_PAGES * 100;
   const [openIssueList, openPullList] = await Promise.all([
-    gh.getAll<GhIssue>(`${base}/issues?state=open`, 2),
-    gh.getAll<{ number: number; updated_at: string }>(`${base}/pulls?state=open`, 2),
+    gh.getAll<GhIssue>(`${base}/issues?state=open`, STALE_SAMPLE_PAGES),
+    gh.getAll<{ number: number; updated_at: string }>(`${base}/pulls?state=open`, STALE_SAMPLE_PAGES),
   ]);
+  const staleSampleCapped = openIssueList.length >= STALE_SAMPLE_CAP
+    || openPullList.length >= STALE_SAMPLE_CAP;
   const issuesOnly = openIssueList.filter((i) => !i.pull_request);
   const isStale = (updatedAt: string): boolean =>
     new Date(updatedAt).getTime() < staleCutoff;
@@ -513,5 +538,6 @@ export async function fetchHealthInputs(
     contributorCommitCounts,
     medianFirstResponseHours,
     countsApproximate: countsApproximate || undefined,
+    staleSampleCapped: staleSampleCapped || undefined,
   };
 }

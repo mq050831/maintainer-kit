@@ -355,3 +355,20 @@ test('markdown includes verdict, breaking changes, deps and test gaps', () => {
   assert.ok(md.includes('### Missing tests'));
   assert.ok(md.includes('src/a.ts'));
 });
+
+test('suggested reviewers show files-touched counts when supplied', () => {
+  const r = summarizePull(pr(), [file('src/a.ts')], ['alice', 'bob'], undefined, { alice: 3, bob: 1 });
+  assert.deepEqual(r.suggestedReviewers, ['alice', 'bob']);
+  assert.deepEqual(r.reviewerFileCounts, { alice: 3, bob: 1 });
+  assert.match(r.summary, /Suggested reviewers: @alice \(3 files\), @bob \(1 file\)\./);
+  const md = reviewToMarkdown(r);
+  assert.match(md, /### Suggested reviewers/);
+  assert.match(md, /@alice \(3 files\), @bob \(1 file\)/);
+});
+
+test('suggested reviewers render plainly when no counts are supplied', () => {
+  const r = summarizePull(pr(), [file('src/a.ts')], ['bob', 'carol']);
+  assert.equal(r.reviewerFileCounts, undefined);
+  assert.match(r.summary, /Suggested reviewers: @bob, @carol\./);
+  assert.match(reviewToMarkdown(r), /@bob, @carol/);
+});

@@ -50,7 +50,11 @@ export async function closeDuplicate(
   );
   await gh.patch<{ state: string }>(`/repos/${owner}/${repo}/issues/${issueNumber}`, {
     state: 'closed',
-  });
+    // Record the closure as a duplicate, not "completed": without
+    // state_reason GitHub shows the issue as completed and the link to
+    // the original is only in the comment.
+    state_reason: 'duplicate',
+  }, resolved);
   return {
     issueNumber,
     duplicateOf: duplicateOfNumber,

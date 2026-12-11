@@ -106,3 +106,15 @@ test('a prerelease heading does not block the release version', () => {
     'the release version can still be added alongside the prerelease',
   );
 });
+
+test('an unbracketed prerelease heading does not block the release version', () => {
+  assert.equal(hasChangelogVersion('## 1.0.0-beta - 2026-01-01\n', '1.0.0'), false);
+  assert.equal(hasChangelogVersion('## v0.2.0-beta - 2026-01-01\n', 'v0.2.0'), false);
+  assert.equal(hasChangelogVersion('## 1.0.0 - 2026-01-01\n', '1.0.0'), true);
+  assert.equal(hasChangelogVersion('## 1.0.0\n', '1.0.0'), true);
+  assert.equal(
+    prependChangelog('## 1.0.0-beta - 2026-01-01\n', SECTION, '1.0.0').changed,
+    true,
+    'the release version can still be added alongside the prerelease',
+  );
+});

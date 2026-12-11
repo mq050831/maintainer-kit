@@ -1142,3 +1142,89 @@ test('isRateLimitError recognises only rate-limit errors', () => {
   assert.equal(isRateLimitError(null), false);
   assert.equal(isRateLimitError(undefined), false);
 });
+
+// ---------------------------------------------------------------------------
+// Per-call token override on post/patch, and the GraphQL call
+// ---------------------------------------------------------------------------
+
+test('post and patch send a per-call token override instead of the instance token', async () => {
+  stubFetch(() => json({}));
+  const gh = new GitHub(); // no instance token at all
+  await gh.post('/repos/o/r/releases', { tag_name: 'v1' }, 'tok_explicit_override');
+  assert.equal(
+    (calls[0].init?.headers as Record<string, string>).Authorization,
+    'Bearer tok_explicit_override',
+  );
+  await gh.patch('/repos/o/r/issues/1', { state: 'closed' }, 'tok_explicit_override');
+  assert.equal(
+    (calls[1].init?.headers as Record<string, string>).Authorization,
+    'Bearer tok_explicit_override',
+  );
+});
+
+test('without an override, post and patch use the instance token', async () => {
+  stubFetch(() => json({}));
+  const gh = new GitHub(FAKE_TOKEN);
+  await gh.post('/repos/o/r/releases', { tag_name: 'v1' });
+  assert.equal(
+    (calls[0].init?.headers as Record<string, string>).Authorization,
+    `Bearer ${FAKE_TOKEN}`,
+  );
+});
+
+test('graphql posts the query with the instance token and returns data', async () => {
+  stubFetch((url, init) => {
+    assert.equal(url, 'https://api.github.com/graphql');
+    const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+    assert.match(body.query, /repository/);
+    assert.equal(body.variables.owner, 'o');
+    return json({ data: { repository: { name: 'hello-world' } } });
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  const data = await gh.graphql<{ repository: { name: string } }>(
+    'query($owner: String!) { repository(owner: $owner, name: "r") { name } }',
+    { owner: 'o' },
+  );
+  assert.deepEqual(data, { repository: { name: 'hello-world' } });
+  assert.equal(
+    (calls[0].init?.headers as Record<string, string>).Authorization,
+    `Bearer ${FAKE_TOKEN}`,
+  );
+});
+
+test('graphql without a token fails fast before any request', async () => {
+  stubFetch(() => json({}));
+  const gh = new GitHub();
+  await assert.rejects(
+    () => gh.graphql('query { viewer { login } }', {}),
+    /needs a token/,
+  );
+  assert.equal(calls.length, 0, 'no request was attempted');
+});
+
+test('graphql surfaces a 200 errors array as an error', async () => {
+  stubFetch(() => json({ data: null, errors: [{ message: 'Could not resolve to a Repository' }] }));
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => gh.graphql('query { repository { name } }', {}),
+    /GitHub GraphQL error.*Could not resolve to a Repository/,
+  );
+});
+
+test('graphql rate-limit errors read like rate limits', async () => {
+  stubFetch(() => json({ data: null, errors: [{ message: 'API rate limit exceeded for user' }] }));
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => gh.graphql('query { viewer { login } }', {}),
+    /rate limit/i,
+  );
+});
+
+test('graphql rejects a response with no data and no errors', async () => {
+  stubFetch(() => json({}));
+  const gh = new GitHub(FAKE_TOKEN);
+  await assert.rejects(
+    () => gh.graphql('query { viewer { login } }', {}),
+    /returned no data/,
+  );
+});

@@ -124,3 +124,39 @@ test('when the close PATCH fails, the error surfaces without the token', async (
   );
   assert.equal(calls.length, 2);
 });
+
+test('closeDuplicate PATCH records state_reason duplicate, not just closed', async () => {
+  stubFetch((_url, init) => {
+    if (init?.method === 'POST') {
+      return json({ id: 42, html_url: 'https://example.invalid/c/42', body: 'dup' });
+    }
+    if (init?.method === 'PATCH') return json({ state: 'closed' });
+    throw new Error(`unexpected method ${init?.method}`);
+  });
+  const gh = new GitHub(FAKE_TOKEN);
+  await closeDuplicate(gh, 'o', 'r', 15, 9, 0.92);
+  const patchBody = JSON.parse(String(calls[1].init?.body)) as { state: string; state_reason?: string };
+  assert.equal(patchBody.state, 'closed');
+  assert.equal(patchBody.state_reason, 'duplicate');
+});
+
+test('closeDuplicate with an explicit token sends it on both calls (no instance token)', async () => {
+  await withoutEnvTokens(async () => {
+    stubFetch((_url, init) => {
+      if (init?.method === 'POST') {
+        return json({ id: 42, html_url: 'https://example.invalid/c/42', body: 'dup' });
+      }
+      if (init?.method === 'PATCH') return json({ state: 'closed' });
+      throw new Error(`unexpected method ${init?.method}`);
+    });
+    const gh = new GitHub(); // no instance token
+    await closeDuplicate(gh, 'o', 'r', 15, 9, 0.92, 'tok_explicit_dup');
+    assert.equal(calls.length, 2);
+    for (const c of calls) {
+      assert.equal(
+        (c.init?.headers as Record<string, string>).Authorization,
+        'Bearer tok_explicit_dup',
+      );
+    }
+  });
+});

@@ -146,3 +146,26 @@ test('createRelease surfaces an API error without leaking the token', async () =
     },
   );
 });
+
+test('createRelease with an explicit token sends it on the POST (no instance token)', async () => {
+  const plan: ReleasePlan = { tag: 'v0.2.0', name: 'v0.2.0', body: '## v0.2.0\n' };
+  const seen: { url: string; init?: RequestInit }[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(input), init });
+    return new Response(JSON.stringify({
+      id: 42,
+      tag_name: 'v0.2.0',
+      name: 'v0.2.0',
+      html_url: 'https://github.com/octocat/hello-world/releases/tag/v0.2.0',
+      draft: false,
+      prerelease: false,
+    }), { status: 201 });
+  }) as typeof fetch;
+  // The GitHub instance has no token: the explicit token must be the
+  // one on the request. The old code checked it but posted without it.
+  const created = await createRelease(new GitHub(), 'octocat', 'hello-world', plan, 'tok_explicit_release');
+  assert.equal(created.id, 42);
+  assert.equal(seen.length, 1);
+  const auth = (seen[0]?.init?.headers as Record<string, string>).Authorization;
+  assert.equal(auth, 'Bearer tok_explicit_release');
+});

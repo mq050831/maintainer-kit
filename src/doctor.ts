@@ -105,21 +105,33 @@ export async function runDoctorChecks(deps: DoctorDeps = {}): Promise<DoctorRepo
   }
 
   // (b) Config file: found and valid JSON, or "no config, using defaults".
-  const configResult = (deps.config ?? checkConfigLive)();
-  if (!configResult.file) {
+  // The check itself is guarded: a throwing config() is a failed check,
+  // not an exception — this function never throws for a failed check.
+  let configResult: ConfigCheckResult | null = null;
+  try {
+    configResult = (deps.config ?? checkConfigLive)();
+  } catch (err) {
+    checks.push({
+      name: 'Config file',
+      status: 'fail',
+      detail: `Config check failed: ${(err as Error).message}`,
+      fix: 'Fix or remove the file, or run from a directory without one.',
+    });
+  }
+  if (configResult && !configResult.file) {
     checks.push({
       name: 'Config file',
       status: 'warn',
       detail: 'no config file, using defaults',
       fix: 'Run `maintainer-kit config init` to scaffold a commented .maintainerkit.json.',
     });
-  } else if (configResult.valid) {
+  } else if (configResult?.valid) {
     checks.push({
       name: 'Config file',
       status: 'pass',
       detail: `Config file found: ${configResult.file}`,
     });
-  } else {
+  } else if (configResult) {
     checks.push({
       name: 'Config file',
       status: 'fail',
@@ -142,8 +154,23 @@ export async function runDoctorChecks(deps: DoctorDeps = {}): Promise<DoctorRepo
       fix: `Upgrade Node.js to ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR} or later (https://nodejs.org/).`,
     });
   } else {
-    const npm = await (deps.npmVersion ?? checkNpmLive)();
-    if (npm) {
+    // The npm check is guarded the same way: a throwing npmVersion is
+    // a failed check, not an exception.
+    let npm: string | null = null;
+    let npmFailed: string | null = null;
+    try {
+      npm = await (deps.npmVersion ?? checkNpmLive)();
+    } catch (err) {
+      npmFailed = (err as Error).message;
+    }
+    if (npmFailed !== null) {
+      checks.push({
+        name: 'Node.js and npm',
+        status: 'fail',
+        detail: `Node ${nodeVersion} (>= v${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}); npm check failed: ${npmFailed}.`,
+        fix: 'Install npm (it ships with Node.js) or check your PATH. The audit command needs npm.',
+      });
+    } else if (npm) {
       checks.push({
         name: 'Node.js and npm',
         status: 'pass',

@@ -7,6 +7,7 @@
 //   deps          [--dir path]               dependency freshness + score
 //   insights      <owner/repo> [--since date]  bus factor, concentration, maintainer risk
 //   stale         <owner/repo> [--days-issue n] [--days-pr n] [--close] [--apply]  find untouched issues and PRs
+//   discussions   <owner/repo> [--limit n] [--days n]  unanswered and stale GitHub Discussions (GraphQL, needs a token)
 //   contributors  <owner/repo> [--since date]  contributor activity summary
 //   health        <owner/repo>               repo health scorecard (0-100)
 //   first-issue   <owner/repo> [--limit n]   most approachable issues for newcomers
@@ -75,6 +76,7 @@ import { analyzeInsights, insightsToMarkdown } from './insights.js';
 import { analyzeResponseTime, fetchResponseTime, responseTimeToMarkdown, DEFAULT_RESPONSE_LIMIT, DEFAULT_RESPONSE_WINDOW_DAYS, DEFAULT_SLA_HOURS } from './response-time.js';
 import { fetchCodeownersCoverage, codeownersToMarkdown, DEFAULT_CODEOWNERS_LIMIT } from './codeowners.js';
 import { fetchReleaseReady, releaseReadyToMarkdown } from './release-ready.js';
+import { discussionsToMarkdown, fetchDiscussions, summarizeDiscussions, DEFAULT_DISCUSSIONS_DAYS, DEFAULT_DISCUSSIONS_LIMIT } from './discussions.js';
 
 const USAGE = `maintainer-kit: maintainer automation for open-source projects
 
@@ -87,6 +89,7 @@ Usage:
   maintainer-kit deps [--dir <path>] [--json]
   maintainer-kit insights <owner/repo> [--since <ISO date>] [--json]
   maintainer-kit stale <owner/repo> [--days-issue <n>] [--days-pr <n>] [--close] [--apply] [--json]
+  maintainer-kit discussions <owner/repo> [--limit <n>] [--days <n>] [--json]
   maintainer-kit contributors <owner/repo> [--since <ISO date>] [--json]
   maintainer-kit health <owner/repo> [--json]
   maintainer-kit first-issue <owner/repo> [--limit <n>] [--json]
@@ -130,9 +133,9 @@ Options:
   --season <days>   leaderboard: rank activity from the last <days> days.
   --seed <n>        motivate: print a reproducible line for this seed instead of a random one.
   --weeks <n>       trends: weeks of history to show (default ${DEFAULT_WEEKS}, max ${MAX_WEEKS}).
-  --days <n>        response-time: only items created in the last <n> days (default ${DEFAULT_RESPONSE_WINDOW_DAYS}).
+  --days <n>        response-time: only items created in the last <n> days (default ${DEFAULT_RESPONSE_WINDOW_DAYS}); discussions: days without an update after which an unanswered discussion counts as stale (default ${DEFAULT_DISCUSSIONS_DAYS}).
   --sla-hours <n>   response-time: SLA target in hours (default ${DEFAULT_SLA_HOURS}).
-  --limit <n>       first-issue: show only the top <n>; review-queue: rank only the <n> oldest-waiting PRs (default 30); response-time/codeowners: sample only the <n> newest items / open PRs (default ${DEFAULT_RESPONSE_LIMIT} / ${DEFAULT_CODEOWNERS_LIMIT}).
+  --limit <n>       first-issue: show only the top <n>; review-queue: rank only the <n> oldest-waiting PRs (default 30); response-time/codeowners: sample only the <n> newest items / open PRs (default ${DEFAULT_RESPONSE_LIMIT} / ${DEFAULT_CODEOWNERS_LIMIT}); discussions: scan only the <n> most recently updated discussions (default ${DEFAULT_DISCUSSIONS_LIMIT}).
 
 Environment:
   GITHUB_TOKEN / GH_TOKEN   GitHub token. Prefer this over --token: a flag value can show up in shell history and process listings.
@@ -312,13 +315,27 @@ async function cmdPrReview(rest: string[], flags: Flags): Promise<void> {
   const pr = await gh.pull(owner, repo, n);
   const files = await gh.pullFiles(owner, repo, n);
   const author = pr.user?.login ?? 'ghost';
-  const reviewers = new Set<string>();
   // Reviewer lookups are independent per file — run up to 5 at once.
+  // Rank reviewers by how many of the sampled files they recently
+  // committed to (recentCommitters dedupes per file, so each count is
+  // files touched, not commits): the best-informed reviewer first.
   const perFile = await mapWithConcurrency(files.slice(0, 5), 5, (f) =>
     gh.recentCommitters(owner, repo, f.filename, author),
   );
-  for (const list of perFile) for (const r of list) reviewers.add(r);
-  const review = summarizePull(pr, files, [...reviewers].slice(0, 5), config);
+  const fileCounts = new Map<string, number>();
+  for (const list of perFile) {
+    for (const r of list) fileCounts.set(r, (fileCounts.get(r) ?? 0) + 1);
+  }
+  const ranked = [...fileCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+  const review = summarizePull(
+    pr,
+    files,
+    ranked.map(([login]) => login),
+    config,
+    Object.fromEntries(ranked),
+  );
   const markdown = reviewToMarkdown(review);
   if (flags.comment) {
     const posted = await postReviewComment(gh, owner, repo, n, markdown, tokenFor(flags));
@@ -543,6 +560,20 @@ async function cmdStale(rest: string[], flags: Flags): Promise<void> {
   const closed = await closeStaleItems(gh, owner, repo, plan, tokenFor(flags));
   const text = `${stripFooter(staleToMarkdown(report, `${owner}/${repo}`))}\n\n${staleCloseToMarkdown(plan, true)}`;
   out(flags, text, { ...report, close: { applied: true, closed } });
+}
+
+async function cmdDiscussions(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('discussions needs <owner/repo>. Usage: maintainer-kit discussions <owner/repo> [--limit <n>] [--days <n>] [--json]');
+  if (rest.length > 1) throw new Error(`discussions takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit discussions <owner/repo> [--limit <n>] [--days <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const limit = flags.limit ?? DEFAULT_DISCUSSIONS_LIMIT;
+  const days = flags.days ?? DEFAULT_DISCUSSIONS_DAYS;
+  const gh = new GitHub(tokenFor(flags));
+  // GraphQL always needs a token: fetchDiscussions fails fast without
+  // one, before any request, with the token hint.
+  const { discussionsEnabled, total, discussions } = await fetchDiscussions(gh, owner, repo, limit);
+  const report = summarizeDiscussions(discussions, days, new Date(), `${owner}/${repo}`, total, discussionsEnabled);
+  out(flags, discussionsToMarkdown(report), report);
 }
 
 async function cmdContributors(rest: string[], flags: Flags): Promise<void> {
@@ -1070,6 +1101,7 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     throw new Error(`Unknown demo command: ${sub}. Run maintainer-kit demo for the list of demo commands.`);
   }
   if (sub === 'pr-review') {
+    if (flags.comment) throw new Error('demo pr-review is read-only: --comment does nothing in demo mode. Run the real pr-review command against a repo to post a comment.');
     const n = subArgs.length > 0 ? Number(subArgs[0]) : DEMO_PR_NUMBER;
     if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${subArgs[0]}. Expected a positive integer.`);
     const pull = [...d.pulls, ...d.openPulls].find((p) => p.number === n);
@@ -1089,14 +1121,26 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
       return { number: issue.number, title: issue.title, ...result, duplicates, closedAsDuplicate: null };
     });
     // Same per-issue blocks as the live command (including the
-    // duplicates line), one footer for the whole run.
+    // duplicates line), one footer for the whole run. With
+    // --close-duplicates, show the "Would close" line for high-confidence
+    // duplicates of older issues: the old code passed no dupAction, so
+    // the flag was silently ignored in demo mode.
     const text = results.length === 0
       ? 'No open issues to triage.\n\n> Generated by maintainer-kit.'
-      : `${results.map((r) => triageBlock({ number: r.number, title: r.title }, r, r.duplicates)).join('\n\n')}\n\n> Generated by maintainer-kit.`;
+      : `${results.map((r) => {
+          const strongDup = flags.closeDuplicates
+            ? r.duplicates.find((dup) => dup.score >= 0.8 && dup.number < r.number)
+            : undefined;
+          const dupAction = strongDup
+            ? `\nWould close as a duplicate of #${strongDup.number} (demo is read-only: nothing was closed).`
+            : '';
+          return triageBlock({ number: r.number, title: r.title }, r, r.duplicates, dupAction);
+        }).join('\n\n')}\n\n> Generated by maintainer-kit.`;
     out(flags, text, { repo: d.repo, applied: false, results });
     return;
   }
   if (sub === 'release-notes') {
+    if (flags.write) throw new Error('demo release-notes is read-only: --write does nothing in demo mode. Run the real release-notes command against a repo to write the CHANGELOG.');
     const notes = groupPulls(d.version, d.pulls, new Set(d.previousContributors), { since: d.sinceTag, repoSlug: d.repo });
     if (flags.changelog) {
       const changelog = notesToChangelog(notes);
@@ -1107,12 +1151,24 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     return;
   }
   if (sub === 'stale') {
+    refuseWrite('stale');
     const report = {
       issues: findStale(d.openIssues, config.staleDaysIssue ?? 30, demoNow, config.staleExemptLabels ?? []),
       prs: findStale(d.openPulls, config.staleDaysPR ?? 14, demoNow, config.staleExemptLabels ?? []),
       daysIssue: config.staleDaysIssue ?? 30,
       daysPR: config.staleDaysPR ?? 14,
     };
+    // --close shows the close plan as a dry-run preview, like the live
+    // command's default: the old code ignored the flag silently.
+    if (flags.close) {
+      const targets = planStaleClose(report);
+      out(
+        flags,
+        staleCloseToMarkdown(targets, false, 'Demo is read-only: --apply is refused in demo mode. Run the real stale command to close these.'),
+        { repo: d.repo, applied: false, targets },
+      );
+      return;
+    }
     out(flags, staleToMarkdown(report, d.repo), report);
     return;
   }
@@ -1171,6 +1227,13 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     const board = buildLeaderboardFromHistory(d.commits, d.pulls);
     // Same JSON shape as the live command: since and window included.
     out(flags, leaderboardToMarkdown(board, 'demo window'), { repo: d.repo, since: null, window: 'demo window', leaderboard: board });
+    return;
+  }
+  if (sub === 'discussions') {
+    const limit = flags.limit ?? DEFAULT_DISCUSSIONS_LIMIT;
+    const days = flags.days ?? DEFAULT_DISCUSSIONS_DAYS;
+    const report = summarizeDiscussions(d.discussions.slice(0, limit), days, demoNow, d.repo, d.discussions.length, true);
+    out(flags, discussionsToMarkdown(report), report);
     return;
   }
   if (sub === 'dashboard') {
@@ -1247,6 +1310,7 @@ async function main(): Promise<void> {
   else if (cmd === 'deps') await cmdDeps(rest, flags);
   else if (cmd === 'insights') await cmdInsights(rest, flags);
   else if (cmd === 'stale') await cmdStale(rest, flags);
+  else if (cmd === 'discussions') await cmdDiscussions(rest, flags);
   else if (cmd === 'contributors') await cmdContributors(rest, flags);
   else if (cmd === 'health') await cmdHealth(rest, flags);
   else if (cmd === 'first-issue') await cmdFirstIssue(rest, flags);

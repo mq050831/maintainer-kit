@@ -207,7 +207,11 @@ export function evaluateAchievements(
     if (Number.isNaN(ms)) continue;
     const s = statsFor(login);
     s.commitTimes.push(ms);
-    s.dayKeys.add(date.slice(0, 10));
+    // Day keys are UTC dates: date.slice(0, 10) keeps the date as
+    // written, so a commit at 23:30+02:00 (21:30 UTC) counted toward the
+    // wrong day and a streak could be awarded for days with no UTC
+    // commit at all. Night/weekend math already uses UTC fields.
+    s.dayKeys.add(d.toISOString().slice(0, 10));
     const hour = d.getUTCHours();
     if (hour >= NIGHT_HOURS.start && hour < NIGHT_HOURS.end) s.nightCommits += 1;
     const dow = d.getUTCDay();

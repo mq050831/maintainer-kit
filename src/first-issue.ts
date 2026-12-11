@@ -97,9 +97,18 @@ function scoreOne(issue: FirstIssueInput, now: Date): RankedFirstIssue {
     reasons.push(`${issue.comments} comments: long-running discussion (-20)`);
   }
 
-  // Age: old untouched issues are usually stale or abandoned.
-  const ageDays = (now.getTime() - new Date(issue.created_at).getTime()) / (24 * 60 * 60 * 1000);
-  if (ageDays > STALE_DAYS) {
+  // Age: old untouched issues are usually stale or abandoned. An
+  // unparseable created_at has no age at all: score it as unknown and
+  // say so, instead of silently treating it as fresh (NaN fails every
+  // comparison, so the old code applied no penalty and recorded no
+  // age reason).
+  const createdMs = new Date(issue.created_at).getTime();
+  const ageDays = Number.isNaN(createdMs)
+    ? NaN
+    : (now.getTime() - createdMs) / (24 * 60 * 60 * 1000);
+  if (Number.isNaN(ageDays)) {
+    reasons.push('created date unknown: age not scored (+0)');
+  } else if (ageDays > STALE_DAYS) {
     score -= 15;
     reasons.push(`created ${Math.floor(ageDays)} days ago: stale (-15)`);
   } else if (ageDays > WARN_DAYS) {

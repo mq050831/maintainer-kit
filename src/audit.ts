@@ -149,10 +149,14 @@ export function parseOutdated(json: unknown): OutdatedSummary {
   const summary: OutdatedSummary = { count: 0, major: [], minor: [] };
   for (const [name, v] of Object.entries(root)) {
     // Missing fields must not throw (v.current.split on undefined) and
-    // must not leak `undefined` into the JSON output.
+    // must not leak `undefined` into the JSON output. An entry with no
+    // current or latest version is unclassifiable, not outdated: the
+    // old code coerced the missing field to '' and the major-number
+    // comparison then filed it as a major or minor update.
     const current = typeof v?.current === 'string' ? v.current : '';
     const wanted = typeof v?.wanted === 'string' ? v.wanted : '';
     const latest = typeof v?.latest === 'string' ? v.latest : '';
+    if (!current || !latest) continue;
     summary.count += 1;
     const cur = current.split('.')[0];
     const lat = latest.split('.')[0];
@@ -186,7 +190,13 @@ function licenseOf(pkg: unknown): string | null {
  * for license arrays) and test each alternative.
  */
 function isNonPermissive(lic: string): boolean {
-  return lic.split(/\s+(?:OR|AND)\s+|\s*\/\s*/).some((part) => NON_PERMISSIVE.test(part.trim()));
+  return lic.split(/\s+(?:OR|AND)\s+|\s*\/\s*/).some((part) => {
+    // Parenthesised expressions ("(GPL-3.0 OR MIT)", "(GPL-3.0)") leave
+    // a leading '(' on the first alternative, which the anchored
+    // NON_PERMISSIVE test would never match — strip parens first.
+    const clean = part.trim().replace(/^[()]+|[()]+$/g, '');
+    return NON_PERMISSIVE.test(clean);
+  });
 }
 
 /** Read every node_modules package's `license` field (no network) and
