@@ -1,7 +1,9 @@
 # Command reference
 
-All commands print Markdown by default. Pass `--json` to any command for
-machine-readable JSON instead. Public repos need no token; set
+All report commands print Markdown by default. Pass `--json` for
+machine-readable JSON instead. The two servers are the exceptions:
+`mcp` speaks JSON-RPC over stdio and `studio` serves a local web
+page. Public repos need no token; set
 `GITHUB_TOKEN` (or `--token <token>`) for private repos and a higher
 rate limit.
 
@@ -53,9 +55,16 @@ Environment:
 | `response-time <owner/repo>` | First-response SLA: median and p90 time to a first non-author reply, per-label breakdown, still-waiting list. | `--days`, `--sla-hours`, `--limit`, `--json` |
 | `codeowners <owner/repo>` | CODEOWNERS coverage: which changed files in open PRs lack an owner, and who owns what. | `--limit`, `--json` |
 | `release-ready <owner/repo>` | Release readiness checklist: CI, branch protection, CHANGELOG, open blockers, version tag. | `--version`, `--json` |
+| `ai-review <owner/repo> <n>` | Hybrid PR review: rule review plus compressed redacted context packet, CODEOWNERS match, grounding verification. | `--budget`, `--json` |
+| `ask "<query>" [owner/repo]` | Natural-language assistant (English/Chinese) routed to the matching command. No repo means offline demo fixtures. | `--json` |
+| `semantic-triage <owner/repo>` | Bilingual TF-IDF triage: labels, priorities, duplicate clusters, reply drafts. | `--json` |
+| `benchmark` | Offline ablation benchmark: compression, retrieval, redaction, grounding, routing, release gates. | `--json` |
+| `ci init` | Scaffold a weekly read-only GitHub Actions workflow (`health` + `release-ready`). | `--force`, `--json` |
+| `mcp` | Native MCP server over stdio exposing the 12 shared maintainer tools. | none |
+| `studio` | AI Studio: local 6-tab web console on the loopback interface, offline on demo fixtures. | `--port` |
 
-Every command also accepts `--json` and the global `--token` flag. Details
-and examples for each command follow below.
+Every report command also accepts `--json` and the global `--token` flag.
+Details and examples for each command follow below.
 
 ## `pr-review <owner/repo> <pr-number> [--comment]`
 
@@ -512,7 +521,19 @@ maintainer-kit demo discussions     # unanswered/stale discussions on fixture da
 maintainer-kit demo stale --close   # close plan preview (dry run)
 maintainer-kit demo triage --close-duplicates  # what would close as a duplicate
 maintainer-kit demo dashboard --out demo.html
+maintainer-kit demo ai-review       # hybrid review of fixture PR #42
+maintainer-kit demo ask "can we release v1.2.0?"  # routed assistant answer
+maintainer-kit demo semantic-triage # TF-IDF clusters and reply drafts
 ```
+
+The 22 demo subcommands are `pr-review`, `triage`, `release-notes`,
+`stale`, `contributors`, `health`, `first-issue`, `audit`, `weekly`,
+`labels`, `achievements`, `leaderboard`, `discussions`, `dashboard`,
+`release-ready`, `ask`, `ai-review`, `semantic-triage`, `codeowners`,
+`response-time`, `review-queue`, and `insights`. `demo pr-review` and
+`demo ai-review` review fixture PR #42 by default; pass a number to
+review another fixture PR. `demo ask` takes a question in English or
+Chinese.
 
 `--apply` is refused in demo mode (it is read-only by design), as are
 `pr-review --comment` and `release-notes --write`. `demo stale --close`
@@ -535,7 +556,7 @@ Print the version plus today's maintainer tip (rotates daily).
 
 ```sh
 maintainer-kit --version
-# maintainer-kit 0.5.1
+# maintainer-kit 1.2.0
 # Tip: Close with a reason, not just a click. A one-line explanation prevents the same issue twice.
 ```
 
@@ -725,3 +746,193 @@ on the head commit, and branch protection that cannot be read
 (for example, a token without permission) are both reported that
 way. A CHANGELOG file counts in `.md`, `.txt`, `.rst`, or `.adoc`
 form, or with no extension. Read-only.
+
+## `ai-review <owner/repo> <pr-number> [--budget <n>]`
+
+Hybrid PR review: the same rule-based review `pr-review` produces,
+plus the AI layer around it. The PR context is compressed into a
+packet (generated files dropped, remaining files ranked by risk
+score, patches compacted to changed lines, secrets redacted in 7
+categories, trimmed to the token budget), the changed files are
+matched against CODEOWNERS, and every finding is grounding-checked
+against the files actually changed, the labels that exist, and the
+known owner handles.
+
+```sh
+maintainer-kit ai-review facebook/react 38547
+maintainer-kit ai-review facebook/react 38547 --budget 900
+maintainer-kit ai-review facebook/react 38547 --json
+maintainer-kit demo ai-review       # offline, fixture PR #42
+```
+
+`--budget <n>` sets the context packet token budget. The default is
+adaptive: capped at 80 percent of the raw context, at most 1,800
+estimated tokens. The report prints the raw and compressed token
+estimates, the compression ratio, the redaction count, and which
+files were kept or dropped (and why), so the packet is auditable.
+Token counts are bilingual estimates (latin text at about 4
+characters per token, CJK at 1.5 tokens per character), not a
+specific model tokenizer. The grounding section reports a score and
+lists any intercepted ungrounded findings. No model is called; the
+findings come from the deterministic rule engine. Read-only.
+
+## `ask "<query>" [owner/repo]`
+
+Natural-language assistant in English or Chinese. Keyword intent
+routing over 16 routes (health, pr-review, triage, release-notes,
+insights, review-queue, codeowners, response-time, release-ready,
+discussions, benchmark, demo-overview, stale, contributors,
+first-issue, weekly) picks the matching command, prints the routing
+trace (matched phrases, chosen route, confidence), and runs it.
+
+```sh
+maintainer-kit ask "show me the repository health score" facebook/react
+maintainer-kit ask "can we release v1.2.0?" mq050831/maintainer-kit
+maintainer-kit ask "现在能不能发版？"        # no repo: demo fixtures
+maintainer-kit demo ask "can we release v1.2.0?"
+```
+
+Without a repo argument the routed command runs offline on the demo
+fixtures, so `ask` works with no network and no token. With a repo
+it goes live through the GitHub API like the underlying command.
+Routing is deterministic keyword matching with printed scores, not a
+model: if a query routes somewhere unexpected, the trace shows which
+phrases matched. Read-only.
+
+## `semantic-triage <owner/repo>`
+
+Bilingual TF-IDF triage of open issues. Each issue gets labels and a
+priority from the same keyword rules as `triage`; on top of that,
+issue titles and bodies are vectorized (light English stemming, CJK
+unigram plus bigram tokens, title tokens weighted double) and
+near-duplicates are grouped into clusters by cosine similarity. The
+report ends with a reply draft for each issue that needs one:
+duplicate-cluster members point at the tracked report, P0 and P1
+issues get an investigation note naming their labels.
+
+```sh
+maintainer-kit semantic-triage facebook/react
+maintainer-kit semantic-triage facebook/react --json
+maintainer-kit demo semantic-triage   # offline fixture issues
+```
+
+Unlike title-only duplicate detection in `triage`, the TF-IDF
+vectors read the body too, so two reports of the same crash with
+different titles still cluster. Read-only: reply drafts are printed
+for a human to send, never posted, and no labels are written (use
+`triage --apply` for that).
+
+## `benchmark [--json]`
+
+Offline ablation benchmark for the AI layer. Four synthetic PR
+archetypes plus redaction, grounding, retrieval, routing, and
+release-gate suites, all measured by running the real algorithms on
+deterministic fixtures. No network, no token, no model calls: the
+same code always produces the same report.
+
+```sh
+maintainer-kit benchmark
+maintainer-kit benchmark --json
+```
+
+Measured on 2026-12-12 (token budget 900 per PR):
+
+| Suite | Baseline | Hybrid |
+| --- | --- | --- |
+| Context compression (mean saved, 4 scenarios) | Lockfile-only baseline: 48.1% (5,276 raw tokens to 2,468) | 85.1% (5,276 raw tokens to 691) |
+| Duplicate retrieval (10 docs, 4 gold pairs) | Title Jaccard F1 0.000 | TF-IDF F1 1.000 |
+| Secret redaction | Not applied | Recall 7/7 |
+| Grounding interception | Not applied | Intercepted 8/8 |
+| Intent routing | Not applied | Accuracy 12/12 |
+| Release gates | Not applied | Expected verdict matched 6/6 |
+
+These are fixture measurements, not field results on real
+repositories, and token counts are estimates. The baseline honestly
+wins one compression scenario (a dependency PR where dropping the
+lockfile is nearly the whole saving); the report prints that note
+next to the row instead of hiding it.
+
+## `ci init [--force] [--json]`
+
+Scaffold `.github/workflows/maintainer-kit.yml` in the current
+directory: a GitHub Actions workflow that runs `health` and
+`release-ready` weekly (Mondays 09:00 UTC) and on manual dispatch,
+with read-only permissions (`contents`, `issues`, and
+`pull-requests` read). It checks out maintainer-kit, builds it, and
+prints both reports to the job log. It never comments, labels,
+closes, or pushes anything.
+
+```sh
+maintainer-kit ci init
+maintainer-kit ci init --force   # overwrite an existing workflow
+```
+
+Refuses to overwrite an existing workflow without `--force`, so a
+hand-tuned file is never clobbered by accident. Commit the generated
+file to enable it. This is a local file write; no token is needed to
+scaffold it.
+
+## `mcp`
+
+Native MCP (Model Context Protocol) server: JSON-RPC 2.0 over stdio,
+protocol version 2024-11-05, newline-delimited JSON, hand-rolled
+with no MCP SDK and no new dependency. It exposes the 12 shared
+maintainer tools (`maintainer_health`,
+`maintainer_hybrid_pr_review`, `maintainer_semantic_triage`,
+`maintainer_release_notes`, `maintainer_insights`,
+`maintainer_review_queue`, `maintainer_codeowners`,
+`maintainer_response_time`, `maintainer_release_ready`,
+`maintainer_discussions`, `maintainer_ask`,
+`maintainer_demo_overview`) to any MCP client.
+
+```sh
+maintainer-kit mcp
+```
+
+Client configuration (Cursor `.cursor/mcp.json`, Claude Desktop
+`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "maintainer-kit": {
+      "command": "node",
+      "args": ["/path/to/maintainer-kit/dist/cli.js", "mcp"]
+    }
+  }
+}
+```
+
+Each tool takes an optional `repo` argument (`owner/repo`) and an
+optional `demo` flag. Without a repo, or with `demo` set, the tool
+runs offline on the demo fixtures. With a repo it goes live through
+the GitHub API using `GITHUB_TOKEN` / `GH_TOKEN` from the server
+environment. Tools are read-only. The one live path that cannot
+work without a token, Discussions over GraphQL, returns an honest
+error result instead of invented data. `mcp` takes no `--json` flag;
+the protocol itself is JSON.
+
+## `studio [--port <n>]`
+
+AI Studio: a local 6-tab web console for the AI layer, served on the
+loopback interface. Tabs: PR Review (hybrid review of the fixture
+PR), Semantic Triage (duplicate clusters and reply drafts),
+Assistant (ask questions in English or Chinese), Dashboard (health
+scorecard), MCP Tools (the 12 tools with a tester that calls the
+real MCP handler), and Benchmark (the measured ablation table plus
+a guardrail sandbox that redacts pasted text with the stage 1
+redactor).
+
+```sh
+maintainer-kit studio              # http://127.0.0.1:4173
+maintainer-kit studio --port 8080
+```
+
+Everything runs offline on the demo fixtures through the same shared
+tool layer the CLI and MCP server use, so the numbers match those
+surfaces exactly. The page is one self-contained HTML document with
+inline CSS and JS, a canvas health gauge, and a light/dark theme
+toggle. No external requests, no model calls. Stop it with Ctrl+C.
+`studio` takes no `--json` flag; it serves a page plus a small JSON
+API (`/api/ask`, `/api/mcp`, `/api/guardrail`, `/api/benchmark`,
+`/api/tools`).

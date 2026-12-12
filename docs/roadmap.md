@@ -29,6 +29,13 @@ for what each released version actually contains.
 - [x] First-response SLA tracking (`response-time`); CODEOWNERS coverage of open PRs (`codeowners`); release readiness checklist (`release-ready`)
 - [x] Discussions triage (`discussions`) via hand-rolled GraphQL (no new dependency)
 - [x] Suggested-reviewer scoring by files touched (lines touched is not cheaply available from the API, so files touched is the honest approximation)
+- [x] AI layer (v1.2.0): four-stage hybrid architecture with context compression and 7-category secret redaction, bilingual TF-IDF semantics and intent routing, a shared 12-tool layer, and grounding verification. Deterministic, no model calls, no new dependencies
+- [x] AI commands: `ai-review`, `ask` (English/Chinese intent routing), `semantic-triage` with duplicate clusters and reply drafts
+- [x] Native MCP server (`mcp`, JSON-RPC over stdio, no SDK) exposing the 12 shared tools
+- [x] AI Studio (`studio`): local 6-tab web console, offline on demo fixtures
+- [x] Offline ablation benchmark (`benchmark`) with measured compression, retrieval, redaction, grounding, routing, and release-gate suites
+- [x] CI scaffolding (`ci init`): weekly read-only `health` + `release-ready` workflow
+- [x] Demo mode extended to 22 subcommands, including the AI commands
 
 ## Planned
 
@@ -38,8 +45,12 @@ for what each released version actually contains.
 ## Deliberately not planned
 
 - No hosted service, no accounts, no telemetry. The tool is a local
-  CLI and stays one.
-- No AI review or generated text: every decision is rule-based and
-  printed in the output so it can be checked.
+  CLI and stays one. The MCP server and AI Studio are local too:
+  stdio and loopback only.
+- No model calls or generated text: the AI layer is deterministic
+  algorithms (compression, TF-IDF, routing, grounding) with printed
+  scores and a reproducible offline benchmark, so every decision can
+  be checked. Reply drafts in `semantic-triage` are fixed templates
+  filled with measured facts, printed for a human to send.
 - No writes without an explicit flag. Read-only by default is a
   design rule, not a default setting.

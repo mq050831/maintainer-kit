@@ -3,7 +3,7 @@
   "bin": {
     "maintainer-kit": "./dist/cli.js"
   },
-  "description": "A maintainer automation toolkit for open-source projects: PR review summaries, issue triage, release notes, and dependency audits.",
+  "description": "A maintainer automation toolkit for open-source projects: PR review summaries, issue triage, release notes, dependency audits, a deterministic AI layer (context compression, bilingual TF-IDF semantics, grounding verification), and a native MCP server.",
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"
@@ -18,7 +18,10 @@
     "pr-review",
     "issue-triage",
     "release-notes",
-    "security-audit"
+    "security-audit",
+    "mcp",
+    "ai",
+    "tf-idf"
   ],
   "license": "MIT",
   "name": "maintainer-kit",
@@ -32,5 +35,5 @@
     "test": "node --test dist/*.test.js"
   },
   "type": "module",
-  "version": "0.5.1"
+  "version": "1.2.0"
 }

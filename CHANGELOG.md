@@ -7,6 +7,103 @@ on `main`. (No git tags have been published yet. Versions are dated by
 commit; see [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the
 tagging step.)
 
+## [v1.2.0] - 2026-12-12
+
+Core v0.5.1 plus AI V2.0: a deterministic four-stage hybrid AI layer
+on top of the existing rule engine, exposed through 7 new commands
+(36 total), a native MCP server, and a 6-tab AI Studio. No model
+calls, no new runtime dependencies (still zero). The test suite grew
+from 655 to 745 tests (744 passing, 1 skipped) offline.
+
+### Added
+
+- Stage 1, context compression and secret redaction (`ai-context`):
+  generated files dropped, remaining files ranked by risk score,
+  patches compacted to changed lines only, secrets redacted in 7
+  categories (GitHub tokens, AWS keys, API keys, private keys,
+  bearer tokens, passwords, emails), and the packet trimmed to a
+  token budget. Token counts are bilingual estimates (latin text at
+  about 4 characters per token, CJK at 1.5 tokens per character).
+- Stage 2, bilingual TF-IDF semantics (`ai-semantic`): light English
+  stemming, CJK unigram plus bigram tokenization, TF-IDF vectors
+  with title weighting, duplicate clustering by cosine similarity,
+  Discussions-to-issue matching, and keyword intent routing over 16
+  routes in English and Chinese.
+- Stage 3, shared tool layer (`ai-tools`): 12 maintainer tools
+  (`maintainer_health`, `maintainer_hybrid_pr_review`,
+  `maintainer_semantic_triage`, `maintainer_release_notes`,
+  `maintainer_insights`, `maintainer_review_queue`,
+  `maintainer_codeowners`, `maintainer_response_time`,
+  `maintainer_release_ready`, `maintainer_discussions`,
+  `maintainer_ask`, `maintainer_demo_overview`), each returning
+  Markdown plus a structured data payload. The CLI, the MCP server,
+  and the AI Studio all run these same implementations. Without a
+  repo argument a tool runs offline on the demo fixtures.
+- Stage 4, grounding verification (`ai-verify`): findings are
+  checked against the files actually changed, the labels that exist,
+  and the known owner handles. A finding citing something outside
+  those sets is intercepted as ungrounded before it reaches the user.
+- `ai-review <owner/repo> <n> [--budget <n>]`: hybrid PR review. The
+  rule-based review plus the compressed context packet stats, a
+  CODEOWNERS match for the changed files, and grounding verification
+  of every finding. `--budget` sets the packet token budget
+  (default: adaptive, capped at 1,800).
+- `ask "<query>" [owner/repo]`: natural-language assistant. Intent
+  routing picks the matching command, prints the routing trace with
+  matched phrases and confidence, and runs it. Without a repo it
+  answers from the offline demo fixtures.
+- `semantic-triage <owner/repo>`: TF-IDF triage of open issues with
+  labels, priorities, duplicate clusters with similarity scores, and
+  a reply draft per issue that needs one. Read-only; drafts are
+  printed, never posted.
+- `benchmark [--json]`: offline ablation benchmark on synthetic
+  fixtures (token budget 900 per PR). Measured on 2026-12-12 by
+  running the real algorithms: context compression saved a mean of
+  85.1% (5,276 raw tokens to 691) against 48.1% for a lockfile-only
+  baseline (5,276 to 2,468); duplicate retrieval TF-IDF F1 1.000
+  against title Jaccard F1 0.000 (10 docs, 4 gold pairs); secret
+  redaction recall 7/7; grounding interception 8/8; intent routing
+  accuracy 12/12; release gate verdicts matched 6/6.
+- `mcp`: native MCP server, JSON-RPC 2.0 over stdio, protocol
+  2024-11-05, hand-rolled with no MCP SDK. Exposes the 12 shared
+  tools to MCP clients such as Cursor and Claude Desktop.
+- `studio [--port <n>]`: AI Studio, a local 6-tab web console (PR
+  Review, Semantic Triage, Assistant, Dashboard, MCP Tools,
+  Benchmark) on the loopback interface, default port 4173. One
+  self-contained page, offline on the demo fixtures, no external
+  requests. The MCP Tools tab tests tools through the real MCP
+  handler.
+- `ci init [--force]`: scaffolds `.github/workflows/maintainer-kit.yml`,
+  a weekly read-only workflow running `health` and `release-ready`
+  with read-only permissions. Refuses to overwrite without
+  `--force`.
+- Demo mode gained 8 subcommands: `release-ready`, `ask`,
+  `ai-review`, `semantic-triage`, `codeowners`, `response-time`,
+  `review-queue`, and `insights` (22 demo subcommands total).
+
+### Changed
+
+- Command count 29 to 36 (7 new: `ai-review`, `ask`, `benchmark`,
+  `ci`, `mcp`, `semantic-triage`, `studio`).
+- Version 0.5.1 to 1.2.0, marking the AI layer as the 1.x line on
+  top of the v0.5.1 core.
+
+### Notes on the benchmark numbers
+
+- Every benchmark number above is measured by running the real
+  algorithms on deterministic synthetic fixtures. They are fixture
+  measurements, not field results on real repositories, and the
+  token counts are estimates from the bilingual estimator, not a
+  specific model tokenizer.
+- The measured mean compression (85.1%) differs from
+  pre-implementation estimates. Only measured numbers are reported
+  in the docs and the benchmark output.
+- The lockfile-only baseline honestly wins one of the four
+  compression scenarios (a dependency PR, 92.9% against 91.5%),
+  because the hybrid packet keeps the structured dependency summary
+  instead of dropping everything. The benchmark prints that note
+  next to the row.
+
 ## [v0.5.1] - 2026-12-11
 
 Fixes only: all 16 findings from an adversarial review of the v0.5.0
