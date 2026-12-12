@@ -376,6 +376,14 @@ export const DEMO_COMMANDS: string[] = [
   'maintainer-kit demo leaderboard',
   'maintainer-kit demo discussions',
   'maintainer-kit demo dashboard',
+  'maintainer-kit demo release-ready',
+  'maintainer-kit demo ask "<query>"',
+  'maintainer-kit demo ai-review',
+  'maintainer-kit demo semantic-triage',
+  'maintainer-kit demo codeowners',
+  'maintainer-kit demo response-time',
+  'maintainer-kit demo review-queue',
+  'maintainer-kit demo insights',
 ];
 
 /** Short help text describing what demo mode does. */
@@ -397,6 +405,8 @@ export function demoHelp(): string {
     '- demo pr-review reviews PR #42 by default; pass a number to review another fixture PR.',
     '- demo labels shows the label-sync plan (dry run) for the default config labels.',
     '- demo stale --close shows the close plan (dry run); demo triage --close-duplicates shows what would close.',
+    '- demo ask takes a question in English or Chinese and routes it to the matching tool, for example: maintainer-kit demo ask "can we release v0.4.0?"',
+    '- demo ai-review reviews PR #42 by default; pass a number to review another fixture PR.',
     '- demo never writes anything and never contacts GitHub.',
   ].join('\n');
 }

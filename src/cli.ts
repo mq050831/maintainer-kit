@@ -26,6 +26,13 @@
 //   response-time <owner/repo> [--days n] [--sla-hours n] [--limit n]  first-response SLA tracking
 //   codeowners    <owner/repo> [--limit n]  CODEOWNERS coverage of open PRs
 //   release-ready <owner/repo> [--version vX.Y.Z]  release readiness checklist
+//   ai-review     <owner/repo> <pr-number> [--budget n]  hybrid PR review: compression, CODEOWNERS, grounding
+//   ask           "<query>" [owner/repo]    bilingual assistant; no repo means the offline demo answer
+//   semantic-triage <owner/repo>            TF-IDF duplicate clusters, priorities, reply drafts
+//   benchmark                               offline ablation benchmark (compression, redaction, routing)
+//   ci init [--force]                       scaffold a read-only GitHub Actions workflow
+//   mcp                                     native MCP server over stdio (12 tools)
+//   studio [--port n]                       local AI Studio web console
 //   demo [command]                          offline demo of the read-only commands (no network/token)
 //   motivate [--seed n]                     a random encouragement line for maintainers
 //   --version                                print the version and today's maintainer tip
@@ -35,7 +42,8 @@
 //   triage --close-duplicates --apply (close high-confidence duplicates),
 //   stale --close --apply (close stale issues and PRs),
 //   release-notes --write <file> (prepend a CHANGELOG section),
-//   release --apply (create a GitHub release), config init (write a file).
+//   release --apply (create a GitHub release), config init (write a file),
+//   ci init (write a workflow file).
 // Repo config: an optional `.maintainerkit.json` (searched upward from the
 // working directory) customizes risk paths, triage labels, staleness, and
 // generated-file patterns; see docs/configuration.md.
@@ -77,6 +85,11 @@ import { analyzeResponseTime, fetchResponseTime, responseTimeToMarkdown, DEFAULT
 import { fetchCodeownersCoverage, codeownersToMarkdown, DEFAULT_CODEOWNERS_LIMIT } from './codeowners.js';
 import { fetchReleaseReady, releaseReadyToMarkdown } from './release-ready.js';
 import { discussionsToMarkdown, fetchDiscussions, summarizeDiscussions, DEFAULT_DISCUSSIONS_DAYS, DEFAULT_DISCUSSIONS_LIMIT } from './discussions.js';
+import { runAiReview, runAsk, runBenchmarkCommand, runSemanticTriage } from './ai-commands.js';
+import { runMaintainerTool } from './ai-tools.js';
+import { CI_WORKFLOW_PATH, initCiWorkflow } from './ci-init.js';
+import { startMcpServer } from './mcp-server.js';
+import { startStudio } from './studio.js';
 
 const USAGE = `maintainer-kit: maintainer automation for open-source projects
 
@@ -108,6 +121,13 @@ Usage:
   maintainer-kit response-time <owner/repo> [--days <n>] [--sla-hours <n>] [--limit <n>] [--json]
   maintainer-kit codeowners <owner/repo> [--limit <n>] [--json]
   maintainer-kit release-ready <owner/repo> [--version <vX.Y.Z>] [--json]
+  maintainer-kit ai-review <owner/repo> <pr-number> [--budget <n>] [--json]
+  maintainer-kit ask "<query>" [owner/repo] [--json]
+  maintainer-kit semantic-triage <owner/repo> [--json]
+  maintainer-kit benchmark [--json]
+  maintainer-kit ci init [--force] [--json]
+  maintainer-kit mcp
+  maintainer-kit studio [--port <n>]
   maintainer-kit demo [command] [--json]
   maintainer-kit motivate [--seed <n>] [--json]
   maintainer-kit --version
@@ -126,7 +146,9 @@ Options:
   --comment         pr-review: post the review as a PR comment (needs a token).
   --changelog       release-notes: print Keep-a-Changelog output instead of notes.
   --write <file>    release-notes: prepend the changelog section to <file> (needs --version).
-  --force           config init: overwrite an existing .maintainerkit.json.
+  --force           config init: overwrite an existing .maintainerkit.json; ci init: overwrite an existing workflow.
+  --budget <n>      ai-review: context packet token budget.
+  --port <n>        studio: port to listen on (default 4173).
   --out <file>      dashboard: write the HTML to <file> instead of stdout.
   --audit           dashboard: also audit the local checkout's dependencies and include it.
   --milestone <title>  milestone: report only the milestone with this title.
@@ -168,6 +190,8 @@ interface Flags {
   weeks?: number;
   days?: number;
   slaHours?: number;
+  port?: number;
+  budget?: number;
 }
 
 /** Read the value after a value flag. Rejects a missing value and refuses
@@ -237,6 +261,8 @@ function parseFlags(args: string[]): { rest: string[]; flags: Flags } {
     else if (a === '--weeks') { flags.weeks = flagPositiveInt(args, i, '--weeks'); i += 1; }
     else if (a === '--days') { flags.days = flagPositiveInt(args, i, '--days'); i += 1; }
     else if (a === '--sla-hours') { flags.slaHours = flagPositiveInt(args, i, '--sla-hours'); i += 1; }
+    else if (a === '--port') { flags.port = flagPositiveInt(args, i, '--port'); i += 1; }
+    else if (a === '--budget') { flags.budget = flagPositiveInt(args, i, '--budget'); i += 1; }
     else if (a === '--days-issue') { flags.daysIssue = flagDays(args, i, '--days-issue'); i += 1; }
     else if (a === '--days-pr') { flags.daysPR = flagDays(args, i, '--days-pr'); i += 1; }
     else if (a.startsWith('--')) throw new Error(`Unknown flag: ${a}. Run maintainer-kit --help for the full list of commands and flags.`);
@@ -1077,6 +1103,85 @@ async function cmdReleaseReady(rest: string[], flags: Flags): Promise<void> {
   out(flags, releaseReadyToMarkdown(report), report);
 }
 
+async function cmdAiReview(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 2) throw new Error('ai-review needs <owner/repo> and <pr-number>. Usage: maintainer-kit ai-review <owner/repo> <pr-number> [--budget <n>] [--json]');
+  if (rest.length > 2) throw new Error(`ai-review takes exactly <owner/repo> and <pr-number>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit ai-review <owner/repo> <pr-number> [--budget <n>] [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const n = Number(rest[1]);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${rest[1]}. Expected a positive integer, e.g. ai-review octocat/hello-world 42`);
+  const result = await runAiReview({ repo: `${owner}/${repo}`, prNumber: n, budget: flags.budget });
+  out(flags, result.text, result.data);
+}
+
+async function cmdAsk(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('ask needs a query. Usage: maintainer-kit ask "<query>" [owner/repo] [--json]. With no repo, ask answers from the offline demo data.');
+  if (rest.length > 2) throw new Error(`ask takes a query and an optional <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Quote the query so it stays one argument, e.g. maintainer-kit ask "can we release v0.4.0?" owner/repo`);
+  const query = rest[0].trim();
+  if (query === '') throw new Error('ask needs a non-empty query. Usage: maintainer-kit ask "<query>" [owner/repo] [--json]');
+  // No repo: demo mode answer, offline with no token. A repo slug is
+  // validated here so a typo fails fast with the usual slug error
+  // instead of surfacing from inside the routed tool.
+  let repo: string | undefined;
+  if (rest.length === 2) {
+    const parsed = parseRepoSlug(rest[1]);
+    repo = `${parsed.owner}/${parsed.repo}`;
+  }
+  const result = await runAsk({ query, repo, demo: repo === undefined });
+  out(flags, result.text, result.data);
+}
+
+async function cmdSemanticTriage(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('semantic-triage needs <owner/repo>. Usage: maintainer-kit semantic-triage <owner/repo> [--json]');
+  if (rest.length > 1) throw new Error(`semantic-triage takes exactly <owner/repo>. Got ${rest.length} arguments (${rest.join(' ')}). Usage: maintainer-kit semantic-triage <owner/repo> [--json]`);
+  const { owner, repo } = parseRepoSlug(rest[0]);
+  const result = await runSemanticTriage({ repo: `${owner}/${repo}` });
+  out(flags, result.text, result.data);
+}
+
+async function cmdBenchmark(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length > 0) throw new Error(`benchmark takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit benchmark [--json]`);
+  const result = runBenchmarkCommand();
+  out(flags, result.text, result.data);
+}
+
+async function cmdCi(rest: string[], flags: Flags): Promise<void> {
+  if (rest.length < 1) throw new Error('ci needs a subcommand. Usage: maintainer-kit ci init [--force] [--json]');
+  if (rest[0] !== 'init') throw new Error(`Unknown ci subcommand: ${rest[0]}. Usage: maintainer-kit ci init [--force] [--json]`);
+  if (rest.length > 1) throw new Error(`ci init takes no positional arguments. Got ${rest.length - 1} (${rest.slice(1).join(' ')}). Usage: maintainer-kit ci init [--force] [--json]`);
+  const result = initCiWorkflow(process.cwd(), { force: flags.force });
+  const text = `Created ${result.path}\nThe workflow runs health and release-ready weekly with read-only permissions. Commit ${CI_WORKFLOW_PATH} to enable it.`;
+  out(flags, text, { path: result.path, written: result.written, content: result.content });
+}
+
+async function cmdMcp(rest: string[], _flags: Flags): Promise<void> {
+  if (rest.length > 0) throw new Error(`mcp takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit mcp`);
+  // Stdio is the protocol: no extra stdout chatter, one JSON-RPC
+  // response per line until stdin closes.
+  await startMcpServer();
+}
+
+async function cmdStudio(rest: string[], _flags: Flags): Promise<void> {
+  if (rest.length > 0) throw new Error(`studio takes no positional arguments. Got ${rest.length} (${rest.join(' ')}). Usage: maintainer-kit studio [--port <n>]`);
+  const port = _flags.port ?? 4173;
+  if (port > 65535) throw new Error(`Invalid value for --port: "${port}". Expected a port between 1 and 65535.`);
+  const handle = await startStudio({ port });
+  console.log(`AI Studio running at ${handle.url} (press Ctrl+C to stop)`);
+  // Keep the process alive until SIGINT or SIGTERM, then close the
+  // server and let main() return.
+  await new Promise<void>((resolvePromise) => {
+    const stop = (): void => {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+      handle.close().then(
+        () => resolvePromise(),
+        () => resolvePromise(),
+      );
+    };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  });
+}
+
 async function cmdMotivate(_rest: string[], flags: Flags): Promise<void> {
   if (_rest.length > 0) throw new Error(`motivate takes no positional arguments. Got ${_rest.length} (${_rest.join(' ')}). Usage: maintainer-kit motivate [--seed <n>] [--json]`);
   const line = randomMotivation(flags.seed);
@@ -1236,6 +1341,72 @@ async function cmdDemo(rest: string[], flags: Flags): Promise<void> {
     out(flags, discussionsToMarkdown(report), report);
     return;
   }
+  // The AI and analysis subcommands below run through the shared tool
+  // layer in demo mode: same implementations as the MCP tools and the
+  // live commands, fed with the offline fixtures.
+  if (sub === 'release-ready') {
+    const result = await runMaintainerTool('maintainer_release_ready', {
+      demo: true,
+      version: flags.version ?? d.version,
+    });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'ask') {
+    const query = subArgs.join(' ').trim();
+    if (query === '') {
+      throw new Error('demo ask needs a query. Usage: maintainer-kit demo ask "<query>", e.g. maintainer-kit demo ask "can we release v0.4.0?"');
+    }
+    const result = await runAsk({ query, demo: true });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'ai-review') {
+    if (subArgs.length > 1) throw new Error(`demo ai-review takes at most one PR number. Got ${subArgs.length} arguments (${subArgs.join(' ')}). Usage: maintainer-kit demo ai-review [pr-number]`);
+    const n = subArgs.length > 0 ? Number(subArgs[0]) : DEMO_PR_NUMBER;
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`Not a PR number: ${subArgs[0]}. Expected a positive integer.`);
+    const result = await runAiReview({ demo: true, prNumber: n, budget: flags.budget });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'semantic-triage') {
+    const result = await runSemanticTriage({ demo: true });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'codeowners') {
+    const result = await runMaintainerTool('maintainer_codeowners', {
+      demo: true,
+      ...(flags.limit !== undefined ? { limit: flags.limit } : {}),
+    });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'response-time') {
+    const result = await runMaintainerTool('maintainer_response_time', {
+      demo: true,
+      ...(flags.days !== undefined ? { days: flags.days } : {}),
+      ...(flags.slaHours !== undefined ? { slaHours: flags.slaHours } : {}),
+    });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'review-queue') {
+    const result = await runMaintainerTool('maintainer_review_queue', {
+      demo: true,
+      ...(flags.limit !== undefined ? { limit: flags.limit } : {}),
+    });
+    out(flags, result.text, result.data);
+    return;
+  }
+  if (sub === 'insights') {
+    const result = await runMaintainerTool('maintainer_insights', {
+      demo: true,
+      ...(flags.since !== undefined ? { since: flags.since } : {}),
+    });
+    out(flags, result.text, result.data);
+    return;
+  }
   if (sub === 'dashboard') {
     const prCounts: Record<string, number> = {};
     for (const pr of d.pulls) {
@@ -1329,6 +1500,13 @@ async function main(): Promise<void> {
   else if (cmd === 'response-time') await cmdResponseTime(rest, flags);
   else if (cmd === 'codeowners') await cmdCodeowners(rest, flags);
   else if (cmd === 'release-ready') await cmdReleaseReady(rest, flags);
+  else if (cmd === 'ai-review') await cmdAiReview(rest, flags);
+  else if (cmd === 'ask') await cmdAsk(rest, flags);
+  else if (cmd === 'semantic-triage') await cmdSemanticTriage(rest, flags);
+  else if (cmd === 'benchmark') await cmdBenchmark(rest, flags);
+  else if (cmd === 'ci') await cmdCi(rest, flags);
+  else if (cmd === 'mcp') await cmdMcp(rest, flags);
+  else if (cmd === 'studio') await cmdStudio(rest, flags);
   else if (cmd === 'demo') await cmdDemo(rest, flags);
   else if (cmd === 'motivate') await cmdMotivate(rest, flags);
   else throw new Error(`Unknown command: ${cmd}\n${USAGE}`);

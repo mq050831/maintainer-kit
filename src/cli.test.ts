@@ -770,3 +770,70 @@ test('demo discussions renders the fixture classification', () => {
   assert.equal(parsed.unanswered.length, 2);
   assert.equal(parsed.stale.length, 1);
 });
+
+test('--help lists the seven AI commands', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.status, 0, r.stderr);
+  for (const cmd of ['ai-review', 'ask', 'benchmark', 'ci init', 'mcp', 'semantic-triage', 'studio']) {
+    assert.ok(r.stdout.includes(`maintainer-kit ${cmd}`), `--help should list ${cmd}`);
+  }
+  assert.match(r.stdout, /--budget <n>/);
+  assert.match(r.stdout, /--port <n>/);
+});
+
+test('benchmark runs offline and --json has four compression rows', () => {
+  const text = runCli(['benchmark']);
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /# Offline ablation benchmark/);
+  const r = runCli(['benchmark', '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  const parsed = JSON.parse(r.stdout) as {
+    compression: { scenario: string }[];
+    redaction: { total: number };
+    routing: { total: number };
+  };
+  assert.equal(parsed.compression.length, 4);
+  for (const row of parsed.compression) {
+    assert.ok(text.stdout.includes(row.scenario), `benchmark text should name ${row.scenario}`);
+  }
+});
+
+test('demo release-ready names blocker 49 offline', () => {
+  const r = runCli(['demo', 'release-ready']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /not ready to release/);
+  assert.match(r.stdout, /#49/);
+});
+
+test('demo ask routes the Chinese release query to release-ready', () => {
+  const r = runCli(['demo', 'ask', '能不能发版 v0.4.0？检查阻塞项和 CODEOWNERS']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /release-ready/);
+  assert.match(r.stdout, /#49/);
+  const empty = runCli(['demo', 'ask']);
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /demo ask needs a query/);
+});
+
+test('ci init writes the read-only workflow in the cwd and refuses a second run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mk-cli-ci-init-'));
+  try {
+    const r = runCli(['ci', 'init'], { cwd: dir });
+    assert.equal(r.status, 0, r.stderr);
+    const workflow = join(dir, '.github', 'workflows', 'maintainer-kit.yml');
+    const content = readFileSync(workflow, 'utf8');
+    assert.match(content, /name: maintainer-kit/);
+    assert.match(content, /contents: read/);
+    assert.ok(!/: write/.test(content), 'workflow must not request write permissions');
+    const again = runCli(['ci', 'init'], { cwd: dir });
+    assert.notEqual(again.status, 0);
+    assert.match(again.stderr, /already exists/);
+    const forced = runCli(['ci', 'init', '--force', '--json'], { cwd: dir });
+    assert.equal(forced.status, 0, forced.stderr);
+    const parsed = JSON.parse(forced.stdout) as { path: string; written: boolean };
+    assert.equal(parsed.path, workflow);
+    assert.equal(parsed.written, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
